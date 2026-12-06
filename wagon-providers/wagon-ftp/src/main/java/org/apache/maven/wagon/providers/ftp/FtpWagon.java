@@ -25,6 +25,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.Charset;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -100,8 +102,8 @@ public class FtpWagon extends StreamWagon {
 
         ftp = createClient();
         ftp.setDefaultTimeout(getTimeout());
-        ftp.setDataTimeout(getTimeout());
-        ftp.setControlEncoding(getControlEncoding());
+        ftp.setDataTimeout(Duration.ofMillis(getTimeout()));
+        ftp.setControlEncoding(Charset.forName(getControlEncoding()));
 
         ftp.addProtocolCommandListener(new PrintCommandListener(this));
 
