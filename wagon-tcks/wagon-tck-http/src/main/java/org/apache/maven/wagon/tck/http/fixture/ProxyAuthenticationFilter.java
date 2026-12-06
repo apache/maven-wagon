@@ -20,7 +20,6 @@ package org.apache.maven.wagon.tck.http.fixture;
 
 import javax.servlet.Filter;
 import javax.servlet.FilterChain;
-import javax.servlet.FilterConfig;
 import javax.servlet.ServletException;
 import javax.servlet.ServletRequest;
 import javax.servlet.ServletResponse;
@@ -46,8 +45,6 @@ public class ProxyAuthenticationFilter implements Filter {
         this.password = password;
     }
 
-    public void destroy() {}
-
     public void doFilter(final ServletRequest req, final ServletResponse resp, final FilterChain chain)
             throws IOException, ServletException {
         HttpServletRequest request = (HttpServletRequest) req;
@@ -70,6 +67,4 @@ public class ProxyAuthenticationFilter implements Filter {
 
         chain.doFilter(req, resp);
     }
-
-    public void init(final FilterConfig filterConfig) throws ServletException {}
 }
