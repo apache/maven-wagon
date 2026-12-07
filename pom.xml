@@ -265,15 +265,12 @@ under the License.
           <configuration>
             <inputExcludes combine.children="append">
 
-              <exclude>.checkstyle</exclude>
               <exclude>.gitattributes</exclude>
               <exclude>**/*.odg</exclude>
               <exclude>src/test/resources/**</exclude>
               <exclude>src/main/resources/default-server-root/**</exclude>
               <exclude>src/main/resources/ssh-keys/**</exclude>
               <exclude>src/test/ssh-keys/**</exclude>
-              <!-- for CI -->
-              <exclude>.repository/**</exclude>
               <!-- for intellij -->
               <exclude>out/**</exclude>
 
