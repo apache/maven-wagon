@@ -94,10 +94,8 @@ public abstract class StreamingWagonTestCase extends WagonTestCase {
             setupRepositories();
 
             int expectedSize = putFile();
-            // CHECKSTYLE_OFF: MagicNumber
             getIfNewerToStream(
                     getExpectedLastModifiedOnGet(testRepository, new Resource(resource)) + 30000, false, expectedSize);
-            // CHECKSTYLE_ON: MagicNumber
         }
     }
 
