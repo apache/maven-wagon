@@ -1153,9 +1153,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         // what an UGLY hack!
         // but apparently jetty needs some time to free up resources
         // <5s: broken test :(
-        // CHECKSTYLE_OFF: MagicNumber
         Thread.sleep(5001L);
-        // CHECKSTYLE_ON: MagicNumber
 
         Server proxyServer = new Server();
         ServerConnector serverConnector =
@@ -1204,9 +1202,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         // what an UGLY hack!
         // but apparently jetty needs some time to free up resources
         // <5s: broken test :(
-        // CHECKSTYLE_OFF: MagicNumber
         Thread.sleep(5001L);
-        // CHECKSTYLE_ON: MagicNumber
 
         Server proxyServer = new Server();
         ServerConnector serverConnector =
@@ -1324,9 +1320,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
              * populated and its premature iteration in testPreemptiveAuthenticationGet will lead to
              * a test failure.
              */
-            // CHECKSTYLE_OFF: MagicNumber
             Thread.sleep(2000L);
-            // CHECKSTYLE_ON: MagicNumber
 
             TestSecurityHandler securityHandler = server.getChildHandlerByClass(TestSecurityHandler.class);
             testPreemptiveAuthenticationGet(securityHandler, supportPreemptiveAuthenticationGet());
@@ -1375,9 +1369,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
              * populated and its premature iteration in testPreemptiveAuthenticationGet will lead to
              * a test failure.
              */
-            // CHECKSTYLE_OFF: MagicNumber
             Thread.sleep(2000L);
-            // CHECKSTYLE_ON: MagicNumber
 
             TestSecurityHandler securityHandler = server.getChildHandlerByClass(TestSecurityHandler.class);
             testPreemptiveAuthenticationGet(securityHandler, supportPreemptiveAuthenticationGet());

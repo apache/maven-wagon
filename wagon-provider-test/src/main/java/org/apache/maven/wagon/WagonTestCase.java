@@ -304,10 +304,8 @@ public abstract class WagonTestCase implements PlexusTestConfiguration {
             setupWagonTestingFixtures();
             setupRepositories();
             int expectedSize = putFile();
-            // CHECKSTYLE_OFF: MagicNumber
             getIfNewer(
                     getExpectedLastModifiedOnGet(testRepository, new Resource(resource)) + 30000, false, expectedSize);
-            // CHECKSTYLE_ON: MagicNumber
         }
     }
 
