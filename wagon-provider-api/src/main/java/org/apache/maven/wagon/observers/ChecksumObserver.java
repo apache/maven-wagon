@@ -101,7 +101,6 @@ public class ChecksumObserver implements TransferListener {
      * @param binaryData Array containing the digest
      * @return Encoded hex string, or null if encoding failed
      */
-    @SuppressWarnings("checkstyle:magicnumber")
     protected String encode(byte[] binaryData) {
 
         if (binaryData.length != 16 && binaryData.length != 20) {

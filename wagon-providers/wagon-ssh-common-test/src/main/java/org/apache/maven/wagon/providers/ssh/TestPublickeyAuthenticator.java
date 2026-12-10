@@ -145,12 +145,10 @@ public class TestPublickeyAuthenticator implements PublickeyAuthenticator {
     }
 
     private int decodeInt() {
-        // CHECKSTYLE_OFF: MagicNumber
         return ((bytes[pos++] & 0xFF) << 24)
                 | ((bytes[pos++] & 0xFF) << 16)
                 | ((bytes[pos++] & 0xFF) << 8)
                 | (bytes[pos++] & 0xFF);
-        // CHECKSTYLE_ON: MagicNumber
     }
 
     private BigInteger decodeBigInt() {
