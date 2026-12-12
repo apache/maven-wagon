@@ -35,6 +35,7 @@ import org.apache.hc.core5.http.HttpRequest;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -46,7 +47,7 @@ public class AbstractHttpClientWagonTest {
         doTestHttpClient(() -> {
             HttpRequestRetryStrategy handler = getCurrentHandler();
             assertNotNull(handler);
-            assertTrue(handler instanceof DefaultHttpRequestRetryStrategy);
+            assertInstanceOf(DefaultHttpRequestRetryStrategy.class, handler);
             assertEquals(3, field(handler, "maxRetries"));
         });
     }
@@ -59,7 +60,7 @@ public class AbstractHttpClientWagonTest {
 
             HttpRequestRetryStrategy handler = getCurrentHandler();
             assertNotNull(handler);
-            assertTrue(handler instanceof DefaultHttpRequestRetryStrategy);
+            assertInstanceOf(DefaultHttpRequestRetryStrategy.class, handler);
             assertEquals(5, field(handler, "maxRetries"));
         });
     }
@@ -72,7 +73,7 @@ public class AbstractHttpClientWagonTest {
 
             HttpRequestRetryStrategy handler = getCurrentHandler();
             assertNotNull(handler);
-            assertTrue(handler instanceof DefaultHttpRequestRetryStrategy);
+            assertInstanceOf(DefaultHttpRequestRetryStrategy.class, handler);
             assertEquals(3, field(handler, "maxRetries"));
             assertTrue(isIdempotent(handler, new HttpHead("/")));
         });
@@ -86,7 +87,7 @@ public class AbstractHttpClientWagonTest {
 
             HttpRequestRetryStrategy handler = getCurrentHandler();
             assertNotNull(handler);
-            assertTrue(handler instanceof DefaultHttpRequestRetryStrategy);
+            assertInstanceOf(DefaultHttpRequestRetryStrategy.class, handler);
             assertEquals(3, field(handler, "maxRetries"));
 
             try {
@@ -162,7 +163,7 @@ public class AbstractHttpClientWagonTest {
         for (final String path : paths) {
             urls.add(new File(path).toURI().toURL());
         }
-        final URLClassLoader loader = new URLClassLoader(urls.toArray(new URL[paths.length]), new ClassLoader() {
+        final URLClassLoader loader = new URLClassLoader(urls.toArray(new URL[0]), new ClassLoader() {
             @Override
             protected Class<?> loadClass(final String name, final boolean resolve) throws ClassNotFoundException {
                 if (name.startsWith("org.apache.maven.wagon.shared.http")) {
