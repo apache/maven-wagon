@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
 
@@ -35,6 +36,7 @@ import org.apache.maven.wagon.events.TransferListener;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.resource.Resource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,6 +51,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 class StreamWagonTest {
+    @TempDir
+    Path tempDir;
 
     private static class TestWagon extends StreamWagon {
         @Override
@@ -249,15 +253,13 @@ class StreamWagonTest {
             }
         };
 
-        File tempFile = File.createTempFile("wagon", "tmp");
-        tempFile.deleteOnExit();
+        File tempFile = Files.createFile(tempDir.resolve("wagon.tmp")).toFile();
 
         wagon.connect(repository);
         try {
             return wagon.getIfNewer("resource", tempFile, comparisonTime);
         } finally {
             wagon.disconnect();
-            tempFile.delete();
         }
     }
 
@@ -297,8 +299,7 @@ class StreamWagonTest {
             }
         };
 
-        File tempFile = File.createTempFile("wagon", "tmp");
-        tempFile.deleteOnExit();
+        File tempFile = Files.createFile(tempDir.resolve("wagon.tmp")).toFile();
 
         wagon.connect(repository);
         try {
@@ -306,7 +307,6 @@ class StreamWagonTest {
             assertEquals(content, new String(Files.readAllBytes(tempFile.toPath())));
         } finally {
             wagon.disconnect();
-            tempFile.delete();
         }
     }
 
@@ -406,9 +406,8 @@ class StreamWagonTest {
     void put() throws Exception {
         String content = "the content to return";
 
-        File tempFile = File.createTempFile("wagon", "tmp");
+        File tempFile = Files.createFile(tempDir.resolve("wagon.tmp")).toFile();
         Files.write(Paths.get(tempFile.getAbsolutePath()), content.getBytes());
-        tempFile.deleteOnExit();
 
         OutputStream out = new ByteArrayOutputStream();
         Wagon wagon = new TestWagon() {
@@ -427,14 +426,12 @@ class StreamWagonTest {
             assertEquals(content, out.toString());
         } finally {
             wagon.disconnect();
-            tempFile.delete();
         }
     }
 
     @Test
     void putFileDoesntExist() throws Exception {
-        final File tempFile = File.createTempFile("wagon", "tmp");
-        tempFile.delete();
+        final File tempFile = tempDir.resolve("wagon.tmp").toFile();
         assertFalse(tempFile.exists());
 
         Wagon wagon = new TestWagon();

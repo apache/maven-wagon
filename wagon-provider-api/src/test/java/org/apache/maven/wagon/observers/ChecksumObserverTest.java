@@ -19,6 +19,8 @@
 package org.apache.maven.wagon.observers;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.Wagon;
@@ -30,11 +32,15 @@ import org.apache.maven.wagon.resource.Resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class ChecksumObserverTest {
+    @TempDir
+    Path tempDir;
+
     private Wagon wagon;
 
     @BeforeEach
@@ -57,8 +63,7 @@ class ChecksumObserverTest {
 
         wagon.addTransferListener(listener);
 
-        File testFile = File.createTempFile("wagon", "tmp");
-        testFile.deleteOnExit();
+        File testFile = Files.createFile(tempDir.resolve("wagon.tmp")).toFile();
 
         try {
             wagon.get("resource", testFile);
@@ -71,8 +76,6 @@ class ChecksumObserverTest {
             fail();
         } catch (TransferFailedException ignored) {
         }
-
-        testFile.delete();
     }
 
     @Test
