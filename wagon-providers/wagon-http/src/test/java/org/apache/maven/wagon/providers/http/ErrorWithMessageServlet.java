@@ -44,6 +44,8 @@ import javax.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 
+import org.eclipse.jetty.server.Response;
+
 /**
  * User: jdumay
  * Date: 24/01/2008
@@ -68,8 +70,8 @@ public class ErrorWithMessageServlet extends HttpServlet {
             status = 500;
         }
         if (status > 0) {
-            if (response instanceof org.eclipse.jetty.server.Response) {
-                ((org.eclipse.jetty.server.Response) response).setStatusWithReason(status, MESSAGE);
+            if (response instanceof Response) {
+                ((Response) response).setStatusWithReason(status, MESSAGE);
             } else {
                 response.sendError(status, MESSAGE);
             }
