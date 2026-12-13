@@ -19,6 +19,8 @@
 package org.apache.maven.wagon.providers.ssh.jsch;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import org.apache.maven.wagon.StreamingWagonTestCase;
 import org.apache.maven.wagon.authentication.AuthenticationException;
@@ -60,11 +62,11 @@ public class ScpWagonWithSshPrivateKeySearchTest extends StreamingWagonTestCase 
 
     @Test
     public void testMissingPrivateKey() throws Exception {
-        File file = File.createTempFile("wagon", "tmp");
-        file.delete();
+        Path file = Files.createTempFile("wagon", "tmp");
+        Files.delete(file);
 
         AuthenticationInfo authInfo = new AuthenticationInfo();
-        authInfo.setPrivateKey(file.getAbsolutePath());
+        authInfo.setPrivateKey(file.toAbsolutePath().toString());
 
         try {
             getWagon().connect(new Repository(), authInfo);
@@ -76,11 +78,10 @@ public class ScpWagonWithSshPrivateKeySearchTest extends StreamingWagonTestCase 
 
     @Test
     public void testBadPrivateKey() throws Exception {
-        File file = File.createTempFile("wagon", "tmp");
-        file.deleteOnExit();
+        Path file = Files.createTempFile("wagon", "tmp");
 
         AuthenticationInfo authInfo = new AuthenticationInfo();
-        authInfo.setPrivateKey(file.getAbsolutePath());
+        authInfo.setPrivateKey(file.toAbsolutePath().toString());
 
         try {
             getWagon().connect(new Repository(), authInfo);
@@ -88,7 +89,7 @@ public class ScpWagonWithSshPrivateKeySearchTest extends StreamingWagonTestCase 
         } catch (AuthenticationException e) {
             assertTrue(true);
         } finally {
-            file.delete();
+            Files.deleteIfExists(file);
         }
     }
 }
