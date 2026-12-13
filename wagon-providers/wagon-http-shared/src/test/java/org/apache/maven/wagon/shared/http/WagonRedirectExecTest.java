@@ -18,6 +18,7 @@
  */
 package org.apache.maven.wagon.shared.http;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
@@ -58,7 +59,7 @@ class WagonRedirectExecTest {
         server.createContext("/target", exchange -> {
             targetMethod.set(exchange.getRequestMethod());
             try (InputStream in = exchange.getRequestBody()) {
-                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buf = new byte[256];
                 for (int n = in.read(buf); n >= 0; n = in.read(buf)) {
                     out.write(buf, 0, n);
