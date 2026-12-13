@@ -21,8 +21,10 @@ package org.apache.maven.wagon;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -33,12 +35,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  */
 class LazyFileOutputStreamTest {
+    @TempDir
+    Path tempDir;
 
     @Test
     void fileCreation() throws Exception {
-        File file = File.createTempFile("LazyFileOutputStreamTest", null);
-
-        file.delete();
+        File file = tempDir.resolve("LazyFileOutputStreamTest.tmp").toFile();
 
         assertFalse(file.exists());
 

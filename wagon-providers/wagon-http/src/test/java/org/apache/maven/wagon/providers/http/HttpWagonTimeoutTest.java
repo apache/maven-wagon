@@ -19,9 +19,10 @@
 package org.apache.maven.wagon.providers.http;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Random;
 
-import org.apache.maven.wagon.FileTestUtils;
 import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.Wagon;
 import org.apache.maven.wagon.repository.Repository;
@@ -30,6 +31,7 @@ import org.apache.maven.wagon.shared.http.HttpMethodConfiguration;
 import org.eclipse.jetty.servlet.ServletHolder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -39,6 +41,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * User: jdumay Date: 24/01/2008 Time: 17:17:34
  */
 public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
+    @TempDir
+    Path tempDir;
+
     @BeforeEach
     protected void setUp() throws Exception {
         ServletHolder servlets = new ServletHolder(new WaitForeverServlet());
@@ -59,8 +64,7 @@ public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
 
             wagon.connect(testRepository);
 
-            File destFile = FileTestUtils.createUniqueFile(getName(), getName());
-            destFile.deleteOnExit();
+            File destFile = tempDir.resolve(getName()).toFile();
 
             wagon.get("/timeoutfile", destFile);
 
@@ -114,8 +118,7 @@ public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
 
             wagon.connect(testRepository);
 
-            File destFile = File.createTempFile("Hello", null);
-            destFile.deleteOnExit();
+            File destFile = Files.createFile(tempDir.resolve("Hello.tmp")).toFile();
 
             wagon.put(destFile, "/timeoutfile");
 

@@ -20,6 +20,7 @@ package org.apache.maven.wagon;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 
 import org.apache.maven.wagon.authentication.AuthenticationException;
@@ -35,6 +36,7 @@ import org.apache.maven.wagon.repository.RepositoryPermissions;
 import org.apache.maven.wagon.resource.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -56,6 +58,8 @@ import static org.mockito.Mockito.verify;
  * @author <a href="michal.maczka@dimatics.com">Michal Maczka</a>
  */
 class AbstractWagonTest {
+    @TempDir
+    Path tempDir;
 
     private static class TestWagon extends AbstractWagon {
         @Override
@@ -419,8 +423,7 @@ class AbstractWagonTest {
 
     @Test
     void postProcessListeners() throws Exception {
-        File tempFile = File.createTempFile("wagon", "tmp");
-        tempFile.deleteOnExit();
+        File tempFile = Files.createFile(tempDir.resolve("wagon.tmp")).toFile();
         String content = "content";
         Files.write(Paths.get(tempFile.getAbsolutePath()), content.getBytes());
 
@@ -434,7 +437,5 @@ class AbstractWagonTest {
         event.setLocalFile(tempFile);
         verify(transferListener).transferProgress(eq(event), any(byte[].class), eq(content.length()));
         // verify(transferListener).transferCompleted(any(TransferEvent.class));
-
-        tempFile.delete();
     }
 }
