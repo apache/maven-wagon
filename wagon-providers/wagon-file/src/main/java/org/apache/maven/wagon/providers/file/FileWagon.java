@@ -164,10 +164,7 @@ public class FileWagon extends StreamWagon {
 
         // Follow links as FileUtils did. The walker reports ancestor cycles as IO failures.
         Files.walkFileTree(
-                source,
-                EnumSet.of(FileVisitOption.FOLLOW_LINKS),
-                Integer.MAX_VALUE,
-                new SimpleFileVisitor<Path>() {
+                source, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new SimpleFileVisitor<Path>() {
                     @Override
                     public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
                         if (Files.isSameFile(dir, destination)) {
