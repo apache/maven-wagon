@@ -20,8 +20,7 @@ package org.apache.maven.wagon.providers.webdav;
 
 import java.util.Arrays;
 import java.util.List;
-
-import org.codehaus.plexus.util.StringUtils;
+import java.util.stream.Collectors;
 
 /**
  * @author <a href="mailto:james@atlassian.com">James William Dumay</a>
@@ -32,7 +31,9 @@ public class PathNavigator {
     private int currentPosition;
 
     public PathNavigator(String path) {
-        list = Arrays.asList(StringUtils.split(path, "/"));
+        list = Arrays.stream(path.split("/"))
+                .filter(segment -> !segment.isEmpty())
+                .collect(Collectors.toList());
         currentPosition = list.size();
     }
 
