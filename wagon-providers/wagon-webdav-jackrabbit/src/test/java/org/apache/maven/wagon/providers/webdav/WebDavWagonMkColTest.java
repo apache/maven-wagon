@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
+import java.util.NoSuchElementException;
 
 import org.junit.jupiter.api.Test;
 
@@ -101,6 +102,15 @@ class WebDavWagonMkColTest {
 
         assertEquals(4, wagon.requested.size());
         assertTrue(e.getMessage().contains("409"), e.getMessage());
+    }
+
+    @Test
+    void normalizesThePathBeforeCreatingCollections() {
+        assertEquals("/", WebDavWagon.normalize("/"));
+        assertEquals("/a/b/", WebDavWagon.normalize("/a//b/"));
+        assertEquals("/a/b/", WebDavWagon.normalize("/a/./b"));
+        assertEquals("/b/", WebDavWagon.normalize("/a/../b"));
+        assertThrows(NoSuchElementException.class, () -> WebDavWagon.normalize("/a/../../b"));
     }
 
     private static final class ScriptedWagon extends WebDavWagon {
