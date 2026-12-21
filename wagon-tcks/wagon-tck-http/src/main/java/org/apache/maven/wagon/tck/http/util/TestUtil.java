@@ -31,7 +31,7 @@ import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
-import org.codehaus.plexus.util.IOUtil;
+import org.eclipse.jetty.util.IO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -71,9 +71,6 @@ public final class TestUtil {
                 try {
                     jf = new JarFile(urlFile);
 
-                    InputStream in = null;
-                    OutputStream out = null;
-
                     for (Enumeration<JarEntry> en = jf.entries(); en.hasMoreElements(); ) {
                         JarEntry je = en.nextElement();
                         final File zipEntryFile = new File(base, je.getName());
@@ -89,20 +86,9 @@ public final class TestUtil {
                         } else {
                             target.getParentFile().mkdirs();
 
-                            try {
-                                in = jf.getInputStream(je);
-                                out = new FileOutputStream(target);
-
-                                IOUtil.copy(in, out);
-
-                                out.close();
-                                out = null;
-
-                                in.close();
-                                in = null;
-                            } finally {
-                                IOUtil.close(in);
-                                IOUtil.close(out);
+                            try (InputStream in = jf.getInputStream(je);
+                                    OutputStream out = new FileOutputStream(target)) {
+                                IO.copy(in, out);
                             }
                         }
                     }

@@ -22,7 +22,6 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,6 +34,9 @@ import java.nio.file.attribute.BasicFileAttributes;
  *
  */
 public class FileTestUtils {
+    private static final int DELETE_ATTEMPTS = 10;
+
+    private static final long DELETE_RETRY_DELAY_MS = 100L;
 
     public static File createUniqueFile(final String dirname, final String name) throws IOException {
 
@@ -151,12 +153,25 @@ public class FileTestUtils {
     }
 
     private static void delete(Path path) throws IOException {
-        try {
-            Files.delete(path);
-        } catch (AccessDeniedException e) {
-            // Git stores object files read-only on Windows; clear the flag and retry once.
-            path.toFile().setWritable(true);
-            Files.delete(path);
+        for (int attempt = 1; ; attempt++) {
+            try {
+                Files.deleteIfExists(path);
+                return;
+            } catch (IOException e) {
+                if (File.separatorChar != '\\' || attempt == DELETE_ATTEMPTS) {
+                    throw e;
+                }
+                // Git stores object files read-only on Windows.
+                path.toFile().setWritable(true);
+                // The WebDAV test server never closes files it serves; only a collection releases them.
+                System.gc();
+                try {
+                    Thread.sleep(DELETE_RETRY_DELAY_MS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
         }
     }
 

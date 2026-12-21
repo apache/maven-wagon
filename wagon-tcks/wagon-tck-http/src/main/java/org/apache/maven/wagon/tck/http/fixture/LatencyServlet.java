@@ -28,7 +28,6 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 
-import org.codehaus.plexus.util.IOUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -71,11 +70,9 @@ public class LatencyServlet extends HttpServlet {
         String realPath = getServletContext().getRealPath(path);
         File f = new File(realPath);
 
-        FileInputStream in = null;
         long total = 0;
         long start = System.currentTimeMillis();
-        try {
-            in = new FileInputStream(f);
+        try (FileInputStream in = new FileInputStream(f)) {
             OutputStream out = resp.getOutputStream();
 
             logger.info("Starting high-latency transfer. This should take about "
@@ -97,11 +94,6 @@ public class LatencyServlet extends HttpServlet {
 
                 total += read;
             }
-
-            in.close();
-            in = null;
-        } finally {
-            IOUtil.close(in);
         }
 
         logger.info("High-latency transfer done in " + (System.currentTimeMillis() - start) + "ms");
