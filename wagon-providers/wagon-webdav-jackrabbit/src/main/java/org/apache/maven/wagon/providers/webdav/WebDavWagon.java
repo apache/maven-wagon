@@ -23,7 +23,9 @@ import javax.inject.Named;
 import java.io.File;
 import java.io.IOException;
 import java.net.URLDecoder;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
@@ -38,7 +40,6 @@ import org.apache.maven.wagon.WagonConstants;
 import org.apache.maven.wagon.authorization.AuthorizationException;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.shared.http.AbstractHttpClientWagon;
-import org.codehaus.plexus.util.FileUtils;
 
 import static org.apache.maven.wagon.providers.webdav.DavMethods.DEPTH_0;
 import static org.apache.maven.wagon.providers.webdav.DavMethods.DEPTH_1;
@@ -106,9 +107,26 @@ public class WebDavWagon extends AbstractHttpClientWagon {
         }
 
         // create relative path that will always have a leading and trailing slash
-        String relpath = FileUtils.normalize(getPath(basedir, dir) + "/");
+        String relpath = normalize(getPath(basedir, dir));
 
         mkColPath(baseUrl, relpath);
+    }
+
+    /**
+     * Resolves {@code .}, {@code ..} and empty segments, and returns the path with a leading and trailing slash.
+     *
+     * @throws java.util.NoSuchElementException if the path goes above its root
+     */
+    static String normalize(String path) {
+        Deque<String> segments = new ArrayDeque<>();
+        for (String segment : path.split("/")) {
+            if ("..".equals(segment)) {
+                segments.removeLast();
+            } else if (!segment.isEmpty() && !".".equals(segment)) {
+                segments.addLast(segment);
+            }
+        }
+        return segments.isEmpty() ? "/" : "/" + String.join("/", segments) + "/";
     }
 
     /**
