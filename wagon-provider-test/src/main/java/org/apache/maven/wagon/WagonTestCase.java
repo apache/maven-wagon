@@ -47,7 +47,6 @@ import org.codehaus.plexus.PlexusContainer;
 import org.codehaus.plexus.testing.PlexusExtension;
 import org.codehaus.plexus.testing.PlexusTest;
 import org.codehaus.plexus.testing.PlexusTestConfiguration;
-import org.codehaus.plexus.util.FileUtils;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -414,7 +413,7 @@ public abstract class WagonTestCase implements PlexusTestConfiguration {
         if (wagon.supportsDirectoryCopy()) {
             sourceFile = new File(FileTestUtils.getTestOutputDir(), "directory-copy");
 
-            FileUtils.deleteDirectory(sourceFile);
+            FileTestUtils.deleteDirectory(sourceFile.toPath());
 
             writeTestFile("test-resource-1.txt");
             writeTestFile("a/test-resource-2.txt");
@@ -460,7 +459,7 @@ public abstract class WagonTestCase implements PlexusTestConfiguration {
         if (wagon.supportsDirectoryCopy()) {
             sourceFile = new File(FileTestUtils.getTestOutputDir(), "deep0/deep1/deep2");
 
-            FileUtils.deleteDirectory(sourceFile);
+            FileTestUtils.deleteDirectory(sourceFile.toPath());
 
             writeTestFile("test-resource-1.txt");
             writeTestFile("a/test-resource-2.txt");
@@ -512,7 +511,7 @@ public abstract class WagonTestCase implements PlexusTestConfiguration {
         if (wagon.supportsDirectoryCopy()) {
             sourceFile = new File(FileTestUtils.getTestOutputDir(), dirName);
 
-            FileUtils.deleteDirectory(sourceFile);
+            FileTestUtils.deleteDirectory(sourceFile.toPath());
 
             createDirectory(wagon, resourceToCreate, dirName);
 
@@ -560,7 +559,7 @@ public abstract class WagonTestCase implements PlexusTestConfiguration {
         if (wagon.supportsDirectoryCopy()) {
             sourceFile = new File(FileTestUtils.getTestOutputDir(), "dot-repo");
 
-            FileUtils.deleteDirectory(sourceFile);
+            FileTestUtils.deleteDirectory(sourceFile.toPath());
 
             createDirectory(wagon, resourceToCreate, ".");
 

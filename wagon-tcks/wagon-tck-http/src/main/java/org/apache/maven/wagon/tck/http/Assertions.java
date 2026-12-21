@@ -30,7 +30,7 @@ import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.WagonException;
 import org.apache.maven.wagon.authorization.AuthorizationException;
 import org.apache.maven.wagon.proxy.ProxyInfo;
-import org.codehaus.plexus.util.IOUtil;
+import org.eclipse.jetty.util.IO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -61,15 +61,9 @@ public final class Assertions {
         url += name;
 
         ClassLoader cloader = Thread.currentThread().getContextClassLoader();
-        InputStream stream = cloader.getResourceAsStream(url);
-
-        if (stream == null) {
-            return null;
+        try (InputStream stream = cloader.getResourceAsStream(url)) {
+            return stream == null ? null : IO.toString(stream);
         }
-
-        final String resource = IOUtil.toString(stream);
-        stream.close();
-        return resource;
     }
 
     /**

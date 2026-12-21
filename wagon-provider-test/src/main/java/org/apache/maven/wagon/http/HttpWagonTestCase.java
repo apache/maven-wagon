@@ -57,9 +57,6 @@ import org.apache.maven.wagon.proxy.ProxyInfo;
 import org.apache.maven.wagon.proxy.ProxyInfoProvider;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.resource.Resource;
-import org.codehaus.plexus.util.FileUtils;
-import org.codehaus.plexus.util.IOUtil;
-import org.codehaus.plexus.util.StringUtils;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.security.ConstraintMapping;
 import org.eclipse.jetty.security.ConstraintSecurityHandler;
@@ -79,6 +76,7 @@ import org.eclipse.jetty.server.handler.HandlerCollection;
 import org.eclipse.jetty.servlet.DefaultServlet;
 import org.eclipse.jetty.servlet.ServletContextHandler;
 import org.eclipse.jetty.servlet.ServletHolder;
+import org.eclipse.jetty.util.IO;
 import org.eclipse.jetty.util.security.Constraint;
 import org.eclipse.jetty.util.security.Password;
 import org.junit.jupiter.api.Test;
@@ -115,7 +113,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         file.getParentFile().mkdirs();
 
         File repositoryDirectory = getRepositoryDirectory();
-        FileUtils.deleteDirectory(repositoryDirectory);
+        FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
         server = new Server();
@@ -776,7 +774,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         addConnector(realServer);
 
         File repositoryDirectory = getRepositoryDirectory();
-        FileUtils.deleteDirectory(repositoryDirectory);
+        FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
         PutHandler putHandler = new PutHandler(repositoryDirectory);
@@ -852,7 +850,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         Server realServer = new Server();
         addConnector(realServer);
         File repositoryDirectory = getRepositoryDirectory();
-        FileUtils.deleteDirectory(repositoryDirectory);
+        FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
         PutHandler putHandler = new PutHandler(repositoryDirectory);
@@ -934,7 +932,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         addConnector(realServer);
 
         File repositoryDirectory = getRepositoryDirectory();
-        FileUtils.deleteDirectory(repositoryDirectory);
+        FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
         PutHandler putHandler = new PutHandler(repositoryDirectory);
@@ -1003,7 +1001,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         Server realServer = new Server();
         addConnector(realServer);
         File repositoryDirectory = getRepositoryDirectory();
-        FileUtils.deleteDirectory(repositoryDirectory);
+        FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
         PutHandler putHandler = new PutHandler(repositoryDirectory);
@@ -1057,7 +1055,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     @Test
     public void testRedirectPutFailureNonRepeatableStream() throws Exception {
         File repositoryDirectory = getRepositoryDirectory();
-        FileUtils.deleteDirectory(repositoryDirectory);
+        FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
         Server redirectServer = new Server();
@@ -1770,7 +1768,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
         // ensure we didn't use chunked transfer which doesn't work on ngnix
         for (DeployedResource deployedResource : putHandler.deployedResources) {
-            if (StringUtils.equalsIgnoreCase("chunked", deployedResource.transferEncoding)) {
+            if ("chunked".equalsIgnoreCase(deployedResource.transferEncoding)) {
                 fail("deployedResource use chunked: " + deployedResource);
             }
         }
@@ -1873,19 +1871,9 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
             File file = new File(resourceBase, URLDecoder.decode(request.getPathInfo()));
             file.getParentFile().mkdirs();
-            OutputStream out = null;
-            InputStream in = null;
-            try {
-                in = request.getInputStream();
-                out = new FileOutputStream(file);
-                IOUtil.copy(in, out);
-                out.close();
-                out = null;
-                in.close();
-                in = null;
-            } finally {
-                IOUtil.close(in);
-                IOUtil.close(out);
+            try (InputStream in = request.getInputStream();
+                    OutputStream out = new FileOutputStream(file)) {
+                IO.copy(in, out);
             }
             putCallNumber++;
             DeployedResource deployedResource = new DeployedResource();
