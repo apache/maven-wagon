@@ -158,8 +158,14 @@ public class FileWagon extends StreamWagon {
     }
 
     private static void copyDirectoryStructure(Path source, Path destination) throws IOException {
-        if (!Files.isDirectory(source) || Files.isSameFile(source, destination)) {
-            throw new IOException("Expected a source directory distinct from the destination: " + source);
+        if (!Files.exists(source)) {
+            throw new IOException("Source directory does not exist: " + source);
+        }
+        if (!Files.isDirectory(source)) {
+            throw new IOException("Source is not a directory: " + source);
+        }
+        if (Files.isSameFile(source, destination)) {
+            throw new IOException("Source and destination are the same directory: " + source);
         }
 
         // Follow links as FileUtils did. The walker reports ancestor cycles as IO failures.
