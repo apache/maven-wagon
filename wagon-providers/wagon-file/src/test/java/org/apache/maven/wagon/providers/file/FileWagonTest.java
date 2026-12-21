@@ -20,18 +20,26 @@ package org.apache.maven.wagon.providers.file;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileSystemLoopException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import org.apache.maven.wagon.ConnectionException;
 import org.apache.maven.wagon.FileTestUtils;
 import org.apache.maven.wagon.StreamingWagonTestCase;
+import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.Wagon;
 import org.apache.maven.wagon.authentication.AuthenticationException;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.resource.Resource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * @author <a href="michal.maczka@dimatics.com">Michal Maczka</a>
@@ -82,5 +90,69 @@ public class FileWagonTest extends StreamingWagonTestCase {
         assertFalse(wagon.resourceExists("pom.xml/"));
 
         wagon.disconnect();
+    }
+
+    @Test
+    public void copyDirectoryOverwritesFilesAndIncludesEmptyDirectories(@TempDir Path temp) throws Exception {
+        Path source = Files.createDirectory(temp.resolve("source"));
+        Files.createDirectories(source.resolve("nested/empty"));
+        byte[] content = {1, 2, 3};
+        Files.write(source.resolve("nested/file"), content);
+        Path target = Files.createDirectory(temp.resolve("target"));
+        Files.createDirectory(target.resolve("nested"));
+        Files.createFile(target.resolve("nested/file"));
+
+        copyDirectory(source, target);
+
+        assertArrayEquals(content, Files.readAllBytes(target.resolve("nested/file")));
+        assertTrue(Files.isDirectory(target.resolve("nested/empty")));
+    }
+
+    @Test
+    public void skipNestedDestinationWithDifferentSpelling(@TempDir Path temp) throws Exception {
+        Files.createFile(temp.resolve("file"));
+        Path target = temp.resolve("out");
+        copyDirectory(temp.resolve("."), target);
+        assertTrue(Files.isRegularFile(target.resolve("file")));
+        assertFalse(Files.exists(target.resolve("out")));
+    }
+
+    @Test
+    public void rejectSameDirectory(@TempDir Path temp) {
+        assertThrows(TransferFailedException.class, () -> copyDirectory(temp.resolve("."), temp));
+    }
+
+    @Test
+    public void rejectFileInPlaceOfEmptyDirectory(@TempDir Path temp) throws Exception {
+        Path source = Files.createDirectory(temp.resolve("source"));
+        Files.createDirectory(source.resolve("empty"));
+        Path target = Files.createDirectory(temp.resolve("target"));
+        Files.createFile(target.resolve("empty"));
+        assertThrows(TransferFailedException.class, () -> copyDirectory(source, target));
+        assertTrue(Files.isRegularFile(target.resolve("empty")));
+    }
+
+    @Test
+    public void rejectDirectoryLinkCycle(@TempDir Path temp) throws Exception {
+        Path source = Files.createDirectory(temp.resolve("source"));
+        try {
+            Files.createSymbolicLink(source.resolve("loop"), source);
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "Cannot create symbolic links: " + e);
+        }
+        TransferFailedException failure =
+                assertThrows(TransferFailedException.class, () -> copyDirectory(source, temp.resolve("target")));
+        assertTrue(failure.getCause() instanceof FileSystemLoopException);
+    }
+
+    private static void copyDirectory(Path source, Path target) throws Exception {
+        Files.createDirectories(target);
+        Wagon wagon = new FileWagon();
+        wagon.connect(new Repository("file", target.toUri().toASCIIString()));
+        try {
+            wagon.putDirectory(source.toFile(), ".");
+        } finally {
+            wagon.disconnect();
+        }
     }
 }

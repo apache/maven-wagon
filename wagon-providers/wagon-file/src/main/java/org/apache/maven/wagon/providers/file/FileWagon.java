@@ -28,7 +28,15 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 
 import org.apache.maven.wagon.ConnectionException;
@@ -40,7 +48,6 @@ import org.apache.maven.wagon.StreamWagon;
 import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.authorization.AuthorizationException;
 import org.apache.maven.wagon.resource.Resource;
-import org.codehaus.plexus.util.FileUtils;
 
 /**
  * Wagon Provider for Local File System
@@ -130,41 +137,63 @@ public class FileWagon extends StreamWagon {
             throw new TransferFailedException("Unable to putDirectory() with a null basedir.");
         }
 
+        if (sourceDirectory == null) {
+            throw new TransferFailedException("Source directory cannot be null.");
+        }
+
         File path = resolveDestinationPath(destinationDirectory);
-
         try {
-            /*
-             * Done to address issue found in HP-UX with regards to "." directory references. Details found in ..
-             * WAGON-30 - wagon-file failed when used by maven-site-plugin WAGON-33 - FileWagon#putDirectory() fails in
-             * HP-UX if destinationDirectory is "."
-             * http://www.nabble.com/With-maven-2.0.2-site%3Adeploy-doesn%27t-work-t934716.html for details. Using
-             * path.getCanonicalFile() ensures that the path is fully resolved before an attempt to create it. TODO:
-             * consider moving this to FileUtils.mkdirs()
-             */
-            File realFile = path.getCanonicalFile();
-            realFile.mkdirs();
-        } catch (IOException e) {
-            // Fall back to standard way if getCanonicalFile() fails.
-            path.mkdirs();
-        }
-
-        if (!path.exists() || !path.isDirectory()) {
-            String emsg = "Could not make directory '" + path.getAbsolutePath() + "'.";
-
-            // Add assistive message in case of failure.
-            File basedir = new File(getRepository().getBasedir());
-            if (!basedir.canWrite()) {
-                emsg += "  The base directory " + basedir + " is read-only.";
+            // Resolve "." before creating the destination on HP-UX (WAGON-30, WAGON-33).
+            Path destination;
+            try {
+                destination = path.getCanonicalFile().toPath();
+            } catch (IOException e) {
+                destination = path.toPath();
             }
-
-            throw new TransferFailedException(emsg);
-        }
-
-        try {
-            FileUtils.copyDirectoryStructure(sourceDirectory, path);
+            Files.createDirectories(destination);
+            copyDirectoryStructure(sourceDirectory.toPath(), destination);
         } catch (IOException e) {
-            throw new TransferFailedException("Error copying directory structure", e);
+            throw new TransferFailedException("Error copying directory structure to " + path, e);
         }
+    }
+
+    private static void copyDirectoryStructure(Path source, Path destination) throws IOException {
+        if (!Files.isDirectory(source) || Files.isSameFile(source, destination)) {
+            throw new IOException("Expected a source directory distinct from the destination: " + source);
+        }
+
+        // Follow links as FileUtils did. The walker reports ancestor cycles as IO failures.
+        Files.walkFileTree(
+                source,
+                EnumSet.of(FileVisitOption.FOLLOW_LINKS),
+                Integer.MAX_VALUE,
+                new SimpleFileVisitor<Path>() {
+                    @Override
+                    public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
+                        if (Files.isSameFile(dir, destination)) {
+                            return FileVisitResult.SKIP_SUBTREE;
+                        }
+                        Files.createDirectories(destination.resolve(source.relativize(dir)));
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                        if (!attrs.isRegularFile()) {
+                            throw new IOException("Unknown file type: " + file);
+                        }
+                        Path target = destination.resolve(source.relativize(file));
+                        if (Files.exists(target) && Files.isSameFile(file, target)) {
+                            return FileVisitResult.CONTINUE;
+                        }
+                        Files.copy(
+                                file, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+                        if (Files.size(file) != Files.size(target)) {
+                            throw new IOException("Failed to copy full contents from " + file + " to " + target);
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
     }
 
     private File resolveDestinationPath(String destinationPath) {
