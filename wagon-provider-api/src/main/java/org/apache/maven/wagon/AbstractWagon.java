@@ -431,8 +431,8 @@ public abstract class AbstractWagon implements Wagon {
 
     /**
      * Write from {@link InputStream} to {@link OutputStream}.
-     * Equivalent to {@link #transfer(Resource, InputStream, OutputStream, int, int)} with a maxSize equals to
-     * {@link Integer#MAX_VALUE}
+     * Equivalent to {@link #transfer(Resource, InputStream, OutputStream, int, long)} with a maxSize of
+     * {@link Long#MAX_VALUE}.
      *
      * @param resource    resource to transfer
      * @param input       input stream
@@ -447,14 +447,13 @@ public abstract class AbstractWagon implements Wagon {
 
     /**
      * Write from {@link InputStream} to {@link OutputStream}.
-     * Equivalent to {@link #transfer(Resource, InputStream, OutputStream, int, int)} with a maxSize equals to
-     * {@link Integer#MAX_VALUE}
+     * Equivalent to {@link #transfer(Resource, InputStream, OutputStream, int, long)} with the same maxSize.
      *
      * @param resource    resource to transfer
      * @param input       input stream
      * @param output      output stream
      * @param requestType one of {@link TransferEvent#REQUEST_GET} or {@link TransferEvent#REQUEST_PUT}
-     * @param maxSize     size of the buffer
+     * @param maxSize     number of bytes after which the transfer stops
      * @throws IOException
      * @deprecated Please use the transfer using long as type of maxSize
      */
@@ -466,14 +465,12 @@ public abstract class AbstractWagon implements Wagon {
 
     /**
      * Write from {@link InputStream} to {@link OutputStream}.
-     * Equivalent to {@link #transfer(Resource, InputStream, OutputStream, int, long)} with a maxSize equals to
-     * {@link Integer#MAX_VALUE}
      *
      * @param resource    resource to transfer
      * @param input       input stream
      * @param output      output stream
      * @param requestType one of {@link TransferEvent#REQUEST_GET} or {@link TransferEvent#REQUEST_PUT}
-     * @param maxSize     size of the buffer
+     * @param maxSize     number of bytes after which the transfer stops
      * @throws IOException
      */
     @SuppressWarnings("RedundantCast")
