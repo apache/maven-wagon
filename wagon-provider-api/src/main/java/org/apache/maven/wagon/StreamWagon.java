@@ -186,7 +186,7 @@ public abstract class StreamWagon extends AbstractWagon implements StreamingWago
 
             fireGetStarted(resource, null);
 
-            getTransfer(resource, stream, is, true, Integer.MAX_VALUE);
+            getTransfer(resource, stream, is);
 
             fireGetCompleted(resource, null);
         } else {
