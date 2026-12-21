@@ -18,160 +18,120 @@
  */
 package org.apache.maven.wagon.providers.http;
 
-import javax.servlet.ServletException;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
+import java.io.DataInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
-import java.nio.file.OpenOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 
-import org.apache.maven.wagon.Wagon;
-import org.apache.maven.wagon.observers.Debug;
+import org.apache.http.HttpException;
+import org.apache.http.client.methods.CloseableHttpResponse;
+import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.maven.wagon.repository.Repository;
-import org.eclipse.jetty.server.HttpConfiguration;
-import org.eclipse.jetty.server.HttpConnectionFactory;
+import org.apache.maven.wagon.resource.Resource;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.servlet.ServletContextHandler;
 import org.eclipse.jetty.servlet.ServletHolder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * @author Olivier Lamy
  */
 public class HugeFileDownloadTest {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(HugeFileDownloadTest.class);
-
-    /**
-     * Just past the 2 GiB mark, which is what this test is about: a byte count held in an int
-     * overflows above Integer.MAX_VALUE. Twice that only doubles the transfer without widening
-     * the range of the check.
-     */
-    private static final long HUGE_FILE_SIZE = Integer.MAX_VALUE + 1024L;
+    private static final long LARGE_SIZE = (1L << 31) + 1024;
+    private static final int TRAILER = 0x12345678;
 
     @TempDir
     Path tempDir;
 
-    private Server server;
-    private ServerConnector connector;
-
-    @Test
-    public void testDownloadHugeFileWithContentLength() throws Exception {
-        Path hugeFile = tempDir.resolve("hugefile.txt");
-        makeHugeFile(hugeFile);
-
-        server = new Server();
-        connector = new ServerConnector(server, new HttpConnectionFactory(new HttpConfiguration()));
-        server.addConnector(connector);
-
-        ServletContextHandler root = new ServletContextHandler(ServletContextHandler.SESSIONS);
-        root.setResourceBase(tempDir.toString());
-        ServletHolder servletHolder = new ServletHolder(new HttpServlet() {
-            @Override
-            protected void doGet(HttpServletRequest req, HttpServletResponse resp)
-                    throws ServletException, IOException {
-                resp.addHeader("Content-Length", String.valueOf(Files.size(hugeFile)));
-                Files.copy(hugeFile, resp.getOutputStream());
-            }
-        });
-        root.addServlet(servletHolder, "/*");
-        server.setHandler(root);
-
-        server.start();
-
-        try {
-            Wagon wagon = getWagon();
-            wagon.connect(new Repository("id", "http://localhost:" + connector.getLocalPort()));
-
-            Path dest = tempDir.resolve("download.txt");
-
-            LOGGER.info("Fetching 'hugefile.txt' with content length");
-            wagon.get("hugefile.txt", dest.toFile());
-
-            assertTrue(Files.size(dest) >= HUGE_FILE_SIZE);
-            LOGGER.info("The file was successfully fetched");
-
-            wagon.disconnect();
-        } finally {
-            server.stop();
-        }
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void download(boolean fixedLength) throws Exception {
+        // Use -Plarge-downloads to exercise both HTTP framing modes beyond 2 GiB.
+        long size = Boolean.getBoolean("wagon.test.largeDownloads") ? LARGE_SIZE : 1024 * 1024;
+        download(new HttpWagon(), fixedLength, size);
     }
 
     @Test
-    public void testDownloadHugeFileWithChunked() throws Exception {
-        Path hugeFile = tempDir.resolve("hugefile.txt");
-        makeHugeFile(hugeFile);
-
-        server = new Server();
-        connector = new ServerConnector(server, new HttpConnectionFactory(new HttpConfiguration()));
-        server.addConnector(connector);
-
-        ServletContextHandler root = new ServletContextHandler(ServletContextHandler.SESSIONS);
-        root.setResourceBase(tempDir.toString());
-        ServletHolder servletHolder = new ServletHolder(new HttpServlet() {
+    void parseLargeContentLength() throws Exception {
+        HttpWagon wagon = new HttpWagon() {
             @Override
-            protected void doGet(HttpServletRequest req, HttpServletResponse resp)
-                    throws ServletException, IOException {
-                Files.copy(hugeFile, resp.getOutputStream());
+            protected CloseableHttpResponse execute(HttpUriRequest request) throws HttpException, IOException {
+                CloseableHttpResponse response = super.execute(request);
+                // Change only the metadata seen by Wagon, after HttpClient has framed the small entity.
+                response.setHeader("Content-Length", Long.toString(LARGE_SIZE));
+                return response;
             }
-        });
-        root.addServlet(servletHolder, "/*");
-        server.setHandler(root);
 
-        server.start();
-
-        try {
-            Wagon wagon = getWagon();
-            wagon.connect(new Repository("id", "http://localhost:" + connector.getLocalPort()));
-
-            Path dest = tempDir.resolve("download.txt");
-
-            LOGGER.info("Fetching 'hugefile.txt' in chunks");
-            wagon.get("hugefile.txt", dest.toFile());
-
-            assertTrue(Files.size(dest) >= HUGE_FILE_SIZE);
-            LOGGER.info("The file was successfully fetched");
-
-            wagon.disconnect();
-        } finally {
-            server.stop();
-        }
-    }
-
-    protected Wagon getWagon() throws Exception {
-        Wagon wagon = new HttpWagon();
-
-        Debug debug = new Debug();
-
-        wagon.addSessionListener(debug);
-
-        return wagon;
-    }
-
-    private void makeHugeFile(Path hugeFile) throws Exception {
-        LOGGER.info("Creating test file");
-        final ByteBuffer buf = ByteBuffer.allocate(4).putInt(2);
-        buf.rewind();
-
-        final OpenOption[] options = {StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW, StandardOpenOption.SPARSE
+            @Override
+            protected void finishGetTransfer(Resource resource, InputStream input, OutputStream output) {
+                assertEquals(LARGE_SIZE, resource.getContentLength());
+            }
         };
+        download(wagon, true, 1024);
+    }
 
-        try (SeekableByteChannel channel = Files.newByteChannel(hugeFile, options)) {
-            channel.position(HUGE_FILE_SIZE);
-            channel.write(buf);
+    private void download(HttpWagon wagon, boolean fixedLength, long size) throws Exception {
+        Server server = new Server();
+        ServerConnector connector = new ServerConnector(server);
+        connector.setHost("127.0.0.1");
+        server.addConnector(connector);
+        ServletContextHandler context = new ServletContextHandler();
+        context.setContextPath("/");
+        ServletHolder servlet = new ServletHolder(new HttpServlet() {
+            @Override
+            protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+                if (fixedLength) {
+                    response.setHeader("Content-Length", Long.toString(size));
+                } else {
+                    response.flushBuffer();
+                }
+                OutputStream out = response.getOutputStream();
+                byte[] block = new byte[64 * 1024];
+                long remaining = size - Integer.BYTES;
+                while (remaining > 0) {
+                    int count = (int) Math.min(remaining, block.length);
+                    out.write(block, 0, count);
+                    remaining -= count;
+                }
+                out.write(ByteBuffer.allocate(Integer.BYTES).putInt(TRAILER).array());
+            }
+        });
+        context.addServlet(servlet, "/*");
+        server.setHandler(context);
+
+        Path target = tempDir.resolve("download.bin");
+        try {
+            server.start();
+            wagon.connect(new Repository("id", "http://127.0.0.1:" + connector.getLocalPort()));
+            try {
+                wagon.get("download.bin", target.toFile());
+            } finally {
+                wagon.disconnect();
+            }
+        } finally {
+            server.stop();
         }
-        LOGGER.info("Test file created");
+
+        assertEquals(size, Files.size(target));
+        try (SeekableByteChannel channel = Files.newByteChannel(target)) {
+            channel.position(size - Integer.BYTES);
+            DataInputStream in = new DataInputStream(Channels.newInputStream(channel));
+            assertEquals(TRAILER, in.readInt());
+        }
     }
 }
