@@ -24,6 +24,8 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
@@ -201,7 +203,7 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
 
         if (privateKey != null) {
             cl.command().add("-i");
-            cl.command().add(privateKey.getPath());
+            cl.command().add(privateKey.getAbsolutePath());
         }
 
         String password = authenticationInfo.getPassword();
@@ -381,43 +383,64 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
      */
     private static int execute(ProcessBuilder commandLine, StringBuilder out, StringBuilder err)
             throws IOException, InterruptedException {
-        Process process = commandLine.start();
-        Thread outThread = new StreamConsumer(process.getInputStream(), out).startPump();
-        Thread errThread = new StreamConsumer(process.getErrorStream(), err).startPump();
-        int exitCode = process.waitFor();
-        outThread.join();
-        errThread.join();
-        return exitCode;
+        return collectOutput(commandLine.start(), out, err);
     }
 
-    private static final class StreamConsumer implements Runnable {
+    static int collectOutput(Process process, StringBuilder out, StringBuilder err)
+            throws IOException, InterruptedException {
+        try {
+            // Neither batch client receives input from Wagon.
+            process.getOutputStream().close();
+            StreamConsumer stdout = new StreamConsumer(process, process.getInputStream(), out);
+            StreamConsumer stderr = new StreamConsumer(process, process.getErrorStream(), err);
+            stdout.start();
+            stderr.start();
+            int exitCode = process.waitFor();
+            stdout.await();
+            stderr.await();
+            return exitCode;
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+            }
+        }
+    }
+
+    private static final class StreamConsumer extends Thread {
+        private final Process process;
         private final InputStream stream;
-
         private final StringBuilder target;
+        private IOException failure;
 
-        StreamConsumer(InputStream stream, StringBuilder target) {
+        StreamConsumer(Process process, InputStream stream, StringBuilder target) {
+            super("wagon-ssh-stream");
+            this.process = process;
             this.stream = stream;
             this.target = target;
+            setDaemon(true);
         }
 
-        Thread startPump() {
-            Thread thread = new Thread(this);
-            thread.start();
-            return thread;
+        void await() throws InterruptedException, IOException {
+            join();
+            if (failure != null) {
+                throw failure;
+            }
         }
 
         @Override
         public void run() {
-            try (InputStream in = stream) {
-                byte[] buffer = new byte[4096];
+            try (Reader reader = new InputStreamReader(stream, Charset.defaultCharset())) {
+                char[] buffer = new char[4096];
                 int read;
-                while ((read = in.read(buffer)) != -1) {
+                while ((read = reader.read(buffer)) != -1) {
                     if (target != null) {
-                        target.append(new String(buffer, 0, read, Charset.defaultCharset()));
+                        target.append(buffer, 0, read);
                     }
                 }
             } catch (IOException e) {
-                // ignore
+                failure = e;
+                // The child could otherwise block forever on the undrained pipe.
+                process.destroyForcibly();
             }
         }
     }

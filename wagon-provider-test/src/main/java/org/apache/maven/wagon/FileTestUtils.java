@@ -22,6 +22,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -157,14 +158,13 @@ public class FileTestUtils {
             try {
                 Files.deleteIfExists(path);
                 return;
-            } catch (IOException e) {
-                if (attempt == DELETE_ATTEMPTS) {
+            } catch (FileSystemException e) {
+                if (File.separatorChar != '\\' || attempt == DELETE_ATTEMPTS) {
                     throw e;
                 }
                 // Git stores object files read-only on Windows.
                 path.toFile().setWritable(true);
-                // Windows cannot delete open files; on JDK 8 a collection closes unreferenced streams.
-                System.gc();
+                // Allow Windows to release a recently closed handle before retrying.
                 try {
                     Thread.sleep(DELETE_RETRY_DELAY_MS);
                 } catch (InterruptedException interrupted) {

@@ -23,6 +23,7 @@ import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,6 +32,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.security.KeyFactory;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -181,23 +183,25 @@ public class ScpHelper {
      * Lists every file below {@code directory}, relative to it and always using {@code '/'} as separator.
      * This replaces {@code FileUtils.getFileNames(directory, "**\/**", "", false)}.
      */
-    private static List<String> getFileNames(final File directory) throws IOException {
+    static List<String> getFileNames(final File directory) throws IOException {
         final List<String> fileNames = new ArrayList<>();
         final Path base = directory.toPath();
-        Files.walkFileTree(base, new SimpleFileVisitor<Path>() {
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                StringBuilder name = new StringBuilder();
-                for (Path part : base.relativize(file)) {
-                    if (name.length() > 0) {
-                        name.append(PATH_SEPARATOR);
+        // Match the old scanner for linked directories. The walker reports ancestor cycles.
+        Files.walkFileTree(
+                base, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new SimpleFileVisitor<Path>() {
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                        StringBuilder name = new StringBuilder();
+                        for (Path part : base.relativize(file)) {
+                            if (name.length() > 0) {
+                                name.append(PATH_SEPARATOR);
+                            }
+                            name.append(part.toString());
+                        }
+                        fileNames.add(name.toString());
+                        return FileVisitResult.CONTINUE;
                     }
-                    name.append(part.toString());
-                }
-                fileNames.add(name.toString());
-                return FileVisitResult.CONTINUE;
-            }
-        });
+                });
         return fileNames;
     }
 

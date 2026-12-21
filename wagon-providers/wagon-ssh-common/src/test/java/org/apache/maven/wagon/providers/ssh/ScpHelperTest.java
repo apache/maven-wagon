@@ -18,15 +18,24 @@
  */
 package org.apache.maven.wagon.providers.ssh;
 
+import java.io.IOException;
+import java.nio.file.FileSystemLoopException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collections;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * The order in which a key file is picked out of <code>~/.ssh</code>.
+ * Tests for SCP directory uploads and private key selection.
  */
 public class ScpHelperTest {
 
@@ -53,5 +62,21 @@ public class ScpHelperTest {
     @Test
     public void ed25519IsStillOfferedWhenTheRuntimeCannotUseIt() {
         assertTrue(Arrays.asList(ScpHelper.preferredPrivateKeyNames(false)).contains("id_ed25519"));
+    }
+
+    @Test
+    void followsLinkedDirectoriesAndReportsCycles(@TempDir Path temp) throws IOException {
+        Path source = Files.createDirectory(temp.resolve("site"));
+        Path assets = Files.createDirectory(temp.resolve("assets"));
+        Files.createFile(assets.resolve("page"));
+        try {
+            Files.createSymbolicLink(source.resolve("alias"), assets);
+        } catch (UnsupportedOperationException | IOException e) {
+            assumeTrue(false, "Cannot create symbolic links: " + e);
+        }
+
+        assertEquals(Collections.singletonList("alias/page"), ScpHelper.getFileNames(source.toFile()));
+        Files.createSymbolicLink(assets.resolve("back"), source);
+        assertThrows(FileSystemLoopException.class, () -> ScpHelper.getFileNames(source.toFile()));
     }
 }
