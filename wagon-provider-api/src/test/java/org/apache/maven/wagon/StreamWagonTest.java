@@ -28,6 +28,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 
 import org.apache.maven.wagon.authentication.AuthenticationException;
 import org.apache.maven.wagon.authorization.AuthorizationException;
@@ -258,6 +259,63 @@ class StreamWagonTest {
         wagon.connect(repository);
         try {
             return wagon.getIfNewer("resource", tempFile, comparisonTime);
+        } finally {
+            wagon.disconnect();
+        }
+    }
+
+    @Test
+    void getToStreamBeyondTwoGiB() throws Exception {
+        long size = (1L << 31) + 1;
+        StreamingWagon wagon = new TestWagon() {
+            @Override
+            public void fillInputData(InputData inputData) {
+                inputData.getResource().setContentLength(size);
+                inputData.setInputStream(new InputStream() {
+                    private long remaining = size;
+
+                    @Override
+                    public int read() {
+                        if (remaining == 0) {
+                            return -1;
+                        }
+                        remaining--;
+                        return 0;
+                    }
+
+                    @Override
+                    public int read(byte[] bytes, int offset, int length) {
+                        if (remaining == 0) {
+                            return -1;
+                        }
+                        int count = (int) Math.min(remaining, length);
+                        Arrays.fill(bytes, offset, offset + count, (byte) 0);
+                        remaining -= count;
+                        return count;
+                    }
+                });
+            }
+        };
+
+        class CountingOutputStream extends OutputStream {
+            long count;
+
+            @Override
+            public void write(int value) {
+                count++;
+            }
+
+            @Override
+            public void write(byte[] bytes, int offset, int length) {
+                count += length;
+            }
+        }
+
+        CountingOutputStream out = new CountingOutputStream();
+        wagon.connect(repository);
+        try {
+            wagon.getToStream("resource", out);
+            assertEquals(size, out.count);
         } finally {
             wagon.disconnect();
         }
