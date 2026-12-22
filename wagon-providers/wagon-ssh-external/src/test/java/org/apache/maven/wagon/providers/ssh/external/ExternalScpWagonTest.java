@@ -18,7 +18,14 @@
  */
 package org.apache.maven.wagon.providers.ssh.external;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.Charset;
+import java.util.Arrays;
+import java.util.List;
 
 import org.apache.maven.wagon.CommandExecutionException;
 import org.apache.maven.wagon.TransferFailedException;
@@ -26,7 +33,6 @@ import org.apache.maven.wagon.authentication.AuthenticationInfo;
 import org.apache.maven.wagon.observers.Debug;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.resource.Resource;
-import org.codehaus.plexus.util.cli.Commandline;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,6 +40,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests for {@link ScpExternalWagon} that do not require an active SSH daemon.
@@ -74,12 +84,12 @@ public class ExternalScpWagonTest {
         wagon.connect(new Repository("test", "scpexe://localhost/tmp"), new AuthenticationInfo());
         File bareFile = new File("test-relative-file.jar");
 
-        Commandline cl = wagon.buildCommandLine(new Resource("test-relative-file.jar"), bareFile, true);
+        ProcessBuilder cl = wagon.buildCommandLine(new Resource("test-relative-file.jar"), bareFile, true);
 
-        assertNotNull(cl.getWorkingDirectory());
+        assertNotNull(cl.directory());
         assertEquals(
                 bareFile.getAbsoluteFile().getParentFile().getAbsolutePath(),
-                cl.getWorkingDirectory().getAbsolutePath());
+                cl.directory().getAbsolutePath());
     }
 
     @Test
@@ -89,25 +99,116 @@ public class ExternalScpWagonTest {
         wagon.connect(new Repository("test", "scpexe://localhost/tmp"), new AuthenticationInfo());
         File fileWithParent = new File("target", "test-file.jar");
 
-        Commandline cl = wagon.buildCommandLine(new Resource("test-file.jar"), fileWithParent, true);
+        ProcessBuilder cl = wagon.buildCommandLine(new Resource("test-file.jar"), fileWithParent, true);
 
-        assertNotNull(cl.getWorkingDirectory());
+        assertNotNull(cl.directory());
         assertEquals(
-                fileWithParent.getParentFile().getAbsolutePath(),
-                cl.getWorkingDirectory().getAbsolutePath());
+                fileWithParent.getParentFile().getAbsolutePath(), cl.directory().getAbsolutePath());
     }
 
     @Test
-    public void masksThePuttyPasswordInTheLoggedCommand() {
-        Commandline command = new Commandline();
-        command.setExecutable("plink");
-        command.addArguments(new String[] {"-pw", "secret", "-batch", "host"});
+    void resolvesRelativeKeyBeforeChangingWorkingDirectory() throws Exception {
+        // Only the path is inspected when building the command.
+        File key = new File("pom.xml");
+        AuthenticationInfo auth = new AuthenticationInfo();
+        auth.setPrivateKey(key.getPath());
+        ScpExternalWagon wagon = new ScpExternalWagon();
+        wagon.connect(new Repository("test", "scpexe://localhost/tmp"), auth);
+
+        ProcessBuilder command = wagon.buildCommandLine(new Resource("file"), new File("target", "file"), true);
+
+        assertEquals("-i", command.command().get(1));
+        assertEquals(key.getAbsolutePath(), command.command().get(2));
+    }
+
+    private static Process processWithOutput(InputStream output) {
+        Process process = mock(Process.class);
+        when(process.getOutputStream()).thenReturn(mock(OutputStream.class));
+        when(process.getInputStream()).thenReturn(output);
+        when(process.getErrorStream()).thenReturn(new ByteArrayInputStream(new byte[0]));
+        return process;
+    }
+
+    @Test
+    void decodesCharactersAcrossReadsAndClosesStdin() throws Exception {
+        Charset charset = Charset.defaultCharset();
+        String text = charset.newEncoder().canEncode('\u0141') ? "\u0141" : "a";
+        Process process = processWithOutput(new ByteArrayInputStream(text.getBytes(charset)) {
+            @Override
+            public int read(byte[] buffer, int offset, int length) {
+                return super.read(buffer, offset, Math.min(1, length));
+            }
+        });
+        StringBuilder out = new StringBuilder();
+
+        assertEquals(0, ScpExternalWagon.collectOutput(process, out, null));
+        assertEquals(text + System.lineSeparator(), out.toString());
+        verify(process.getOutputStream()).close();
+    }
+
+    @Test
+    void terminatesChildOnInterruption() throws Exception {
+        Process process = processWithOutput(new ByteArrayInputStream(new byte[0]));
+        when(process.waitFor()).thenThrow(new InterruptedException());
+
+        assertThrows(InterruptedException.class, () -> ScpExternalWagon.collectOutput(process, null, null));
+        verify(process).destroy();
+    }
+
+    @Test
+    void reportsReadFailure() throws Exception {
+        Process process = processWithOutput(new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("read failed");
+            }
+        });
+
+        assertThrows(IOException.class, () -> ScpExternalWagon.collectOutput(process, null, null));
+        verify(process, atLeastOnce()).destroy();
+    }
+
+    private static List<String> split(String line) {
+        ProcessBuilder pb = new ProcessBuilder("exe");
+        ScpExternalWagon.addLine(pb, line);
+        return pb.command().subList(1, pb.command().size());
+    }
+
+    @Test
+    void splitsOnSpaces() {
+        assertEquals(Arrays.asList("-o", "A=b", "-v"), split("-o  A=b -v"));
+    }
+
+    @Test
+    void quotesGroupArguments() {
+        assertEquals(Arrays.asList("-o", "A B", "C D"), split("-o \"A B\" 'C D'"));
+    }
+
+    @Test
+    void unclosedQuoteRunsToTheEndOfTheLine() {
+        assertEquals(Arrays.asList("-o", "A b"), split("-o \"A b"));
+    }
+
+    @Test
+    void masksThePuttyPasswordInTheLoggedCommand() {
+        ProcessBuilder command = new ProcessBuilder("plink", "-pw", "secret", "-batch", "host");
 
         assertEquals("plink -pw ***** -batch host", ScpExternalWagon.describe(command));
     }
 
     @Test
-    public void neverLogsThePuttyPassword() throws Exception {
+    void backslashIsOrdinary() {
+        assertEquals(Arrays.asList("C:\\dir\\key"), split("C:\\dir\\key"));
+    }
+
+    @Test
+    void nullAndEmptyAddNothing() {
+        assertTrue(split(null).isEmpty());
+        assertTrue(split("").isEmpty());
+    }
+
+    @Test
+    void neverLogsThePuttyPassword() throws Exception {
         ScpExternalWagon wagon = new ScpExternalWagon() {
             @Override
             protected boolean isPuTTY() {
