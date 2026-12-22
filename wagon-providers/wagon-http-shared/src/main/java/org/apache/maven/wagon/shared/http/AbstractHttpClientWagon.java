@@ -868,7 +868,12 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
             localContext.setAttribute(OriginScopedHeadersInterceptor.HEADER_NAMES, configuredHeaderNames(config));
         }
 
-        if (config != null && config.isUsePreemptive()) {
+        // an upload is preemptive unless usePreemptive says otherwise: a server that answers 401 while the body is
+        // on its way breaks the retry, and a streamed body cannot be sent a second time
+        boolean usePreemptive = config != null && config.isUsePreemptiveSet()
+                ? config.isUsePreemptive()
+                : httpMethod instanceof HttpPut;
+        if (usePreemptive) {
             HttpHost targetHost = new HttpHost(repo.getHost(), repo.getPort(), repo.getProtocol());
             AuthScope targetScope = getBasicAuthScope().getScope(targetHost);
 

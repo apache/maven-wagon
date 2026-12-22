@@ -90,7 +90,7 @@ with the same six properties:
 | `params` | `Properties` | empty |
 | `connectionTimeout` | int, milliseconds | 60000 |
 | `readTimeout` | int, milliseconds | 1800000, or the value of the `maven.wagon.rto` system property |
-| `usePreemptive` | boolean | `false` |
+| `usePreemptive` | boolean | `false`, `true` for `PUT` |
 
 ```xml
 <configuration>
@@ -277,11 +277,10 @@ preemptive authentication back off.
 Preemptive Basic authentication is only ever Basic — the cache entry is a
 `BasicScheme`. It has no effect on Digest or NTLM.
 
-`PUT` is a special case: `AbstractHttpClientWagon.put` primes the `AuthCache` with a
-`BasicScheme` for the target host whenever credentials exist, regardless of
-`usePreemptive`. Uploads are therefore preemptively authenticated by default. The
-source marks this as a known wart ("FIXME Perform only when preemptive has been
-configured").
+`PUT` is a special case: when `usePreemptive` is not set, uploads are preemptively
+authenticated whenever credentials exist. Set `usePreemptive` to `false` to wait for
+the challenge. An upload can then fail if the server rejects it while the body is
+being sent, and a body streamed through `putFromStream` cannot be sent again.
 
 ### `basicAuth` and `proxyAuth` — overriding the authentication scope
 
