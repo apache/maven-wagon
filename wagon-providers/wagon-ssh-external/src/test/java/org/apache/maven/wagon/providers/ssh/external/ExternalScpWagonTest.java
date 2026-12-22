@@ -20,7 +20,10 @@ package org.apache.maven.wagon.providers.ssh.external;
 
 import java.io.File;
 
+import org.apache.maven.wagon.CommandExecutionException;
+import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.authentication.AuthenticationInfo;
+import org.apache.maven.wagon.observers.Debug;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.resource.Resource;
 import org.codehaus.plexus.util.cli.Commandline;
@@ -29,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -91,5 +95,46 @@ public class ExternalScpWagonTest {
         assertEquals(
                 fileWithParent.getParentFile().getAbsolutePath(),
                 cl.getWorkingDirectory().getAbsolutePath());
+    }
+
+    @Test
+    public void masksThePuttyPasswordInTheLoggedCommand() {
+        Commandline command = new Commandline();
+        command.setExecutable("plink");
+        command.addArguments(new String[] {"-pw", "secret", "-batch", "host"});
+
+        assertEquals("plink -pw ***** -batch host", ScpExternalWagon.describe(command));
+    }
+
+    @Test
+    public void neverLogsThePuttyPassword() throws Exception {
+        ScpExternalWagon wagon = new ScpExternalWagon() {
+            @Override
+            protected boolean isPuTTY() {
+                return true;
+            }
+
+            @Override
+            boolean isPuTTYSCP() {
+                return true;
+            }
+        };
+        StringBuilder log = new StringBuilder();
+        wagon.addSessionListener(new Debug() {
+            @Override
+            public void debug(String message) {
+                log.append(message).append('\n');
+            }
+        });
+        AuthenticationInfo auth = new AuthenticationInfo();
+        auth.setPassword("secret");
+        wagon.connect(new Repository("test", "scpexe://localhost/tmp"), auth);
+
+        // OpenSSH rejects "-pw", so both commands fail right after they are logged.
+        assertThrows(CommandExecutionException.class, () -> wagon.executeCommand("true"));
+        assertThrows(TransferFailedException.class, () -> wagon.get("file", new File("target", "file")));
+
+        assertFalse(log.toString().contains("secret"), log.toString());
+        assertEquals(3, log.toString().split("-pw \\*{5} ").length, log.toString());
     }
 }
