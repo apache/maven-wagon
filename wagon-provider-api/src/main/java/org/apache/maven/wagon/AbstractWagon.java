@@ -328,6 +328,12 @@ public abstract class AbstractWagon implements Wagon {
             transfer(resource, input, output, TransferEvent.REQUEST_GET, maxSize);
 
             finishGetTransfer(resource, input, output);
+
+            if (closeInput) {
+                // a failure to close can mean the download is incomplete, the close below would ignore it
+                input.close();
+                input = null;
+            }
         } catch (IOException e) {
             fireTransferError(resource, e, TransferEvent.REQUEST_GET);
 
