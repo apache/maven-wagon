@@ -26,7 +26,7 @@ under the License.
 
 # Maven Wagon SCM Usage
 
-**`wagon-scm` is deprecated since 4.0.0.** To publish a site to SCM, use the
+**`wagon-scm` is deprecated since 3.6.0.** To publish a site to SCM, use the
 [maven-scm-publish-plugin](/plugins/maven-scm-publish-plugin/).
 
 You need to add some extensions to your pom:
