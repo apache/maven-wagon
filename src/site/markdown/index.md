@@ -42,7 +42,7 @@ Wagon defines a [unified API](./wagon-provider-api/), and it currently has the f
 
 - [WebDAV](./wagon-providers/wagon-webdav-jackrabbit/)
 
-- [SCM](./wagon-providers/wagon-scm/) (in progress)
+- [SCM](./wagon-providers/wagon-scm/) (deprecated)
 
 <img src="images/wagon-deps.png" width="529" height="398" border="0" usemap="#Wagon_dependencies" alt="Wagon Dependencies"/>
 <map name="Wagon_dependencies" id="Wagon_dependencies">
@@ -87,6 +87,9 @@ Wagon 4.0.0-M1 requires Java 8. The following changes can affect an existing set
 - **HTTP headers** configured for a repository are not sent to another origin on a redirect.
 
 # Deprecation Notice
+
+`wagon-scm` is deprecated since 3.6.0. To publish a site to SCM, use the
+[maven-scm-publish-plugin](/plugins/maven-scm-publish-plugin/).
 
 The following Wagon providers are deprecated and will be removed in version 4.0.0:
 
