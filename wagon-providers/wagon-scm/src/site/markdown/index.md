@@ -26,6 +26,9 @@ under the License.
 
 # Maven Wagon SCM
 
+**`wagon-scm` is deprecated since 4.0.0.** To publish a site to SCM, use the
+[maven-scm-publish-plugin](/plugins/maven-scm-publish-plugin/).
+
 This component is an implementation of Wagon provider for SCM (Source Control Management) systems, using [Maven SCM](/scm/).
 
 It enables Maven to use remote repositories stored in SCM systems (Subversion, Git, ...) and to store Maven sites in SCMs.

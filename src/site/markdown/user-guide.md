@@ -66,7 +66,7 @@ the `Wagon` component with hint `https`.
 | [wagon-ssh](./wagon-providers/wagon-ssh/) | `scp`, `sftp` | `ScpWagon`, `SftpWagon` (JSch) |
 | [wagon-ssh-external](./wagon-providers/wagon-ssh-external/) | `scpexe` | `ScpExternalWagon` (invokes the system `ssh`/`scp`) |
 | [wagon-webdav-jackrabbit](./wagon-providers/wagon-webdav-jackrabbit/) | `dav`, `davs`, `dav+http`, `dav+https` | `WebDavWagon` |
-| [wagon-scm](./wagon-providers/wagon-scm/) | `scm` | `ScmWagon` (Maven SCM) |
+| [wagon-scm](./wagon-providers/wagon-scm/) | `scm` | `ScmWagon` (Maven SCM), deprecated |
 
 `wagon-http` and `wagon-http-lightweight` both claim `http` and `https`; only one of
 them can be on the classpath for a given scheme.
