@@ -49,6 +49,7 @@ import org.apache.maven.wagon.WagonConstants;
 import org.apache.maven.wagon.authentication.AuthenticationException;
 import org.apache.maven.wagon.authentication.AuthenticationInfo;
 import org.apache.maven.wagon.authorization.AuthorizationException;
+import org.apache.maven.wagon.events.TransferEvent;
 import org.apache.maven.wagon.repository.RepositoryPermissions;
 import org.apache.maven.wagon.resource.Resource;
 
@@ -179,9 +180,6 @@ public class FtpWagon extends StreamWagon {
     @Override
     protected void firePutCompleted(Resource resource, File file) {
         try {
-            // TODO [BP]: verify the order is correct
-            ftp.completePendingCommand();
-
             RepositoryPermissions permissions = repository.getPermissions();
 
             if (permissions != null && permissions.getGroup() != null) {
@@ -203,16 +201,57 @@ public class FtpWagon extends StreamWagon {
     }
 
     @Override
-    protected void fireGetCompleted(Resource resource, File localFile) {
-        try {
-            ftp.completePendingCommand();
-        } catch (IOException e) {
-            // TODO: handle
-            // michal I am not sure  what error means in that context
-            // actually I am not even sure why we have to invoke that command
-            // I think that we will be able to recover or simply we will fail later on
+    protected void putTransfer(Resource resource, InputStream input, OutputStream output, boolean closeOutput)
+            throws TransferFailedException, AuthorizationException, ResourceDoesNotExistException {
+        super.putTransfer(resource, input, output, closeOutput);
+        if (closeOutput) {
+            completeTransfer(resource, TransferEvent.REQUEST_PUT);
         }
-        super.fireGetCompleted(resource, localFile);
+    }
+
+    @Override
+    protected void getTransfer(
+            Resource resource, OutputStream output, InputStream input, boolean closeInput, long maxSize)
+            throws TransferFailedException {
+        super.getTransfer(resource, output, input, closeInput, maxSize);
+        if (closeInput) {
+            completeTransfer(resource, TransferEvent.REQUEST_GET);
+        }
+    }
+
+    /** Reads the reply which tells whether the server received or sent the whole file. */
+    private void completeTransfer(Resource resource, int requestType) throws TransferFailedException {
+        TransferFailedException failure;
+        try {
+            if (ftp.completePendingCommand()) {
+                return;
+            }
+            failure = new TransferFailedException(
+                    "Transfer of '" + resource.getName() + "' failed. FTP Server response: " + ftp.getReplyString());
+        } catch (IOException e) {
+            failure = new TransferFailedException("Transfer of '" + resource.getName() + "' failed", e);
+        }
+        fireTransferError(resource, failure, requestType);
+        throw failure;
+    }
+
+    /**
+     * Lists a file or directory. An empty listing caused by a failed data connection is reported as such, so that it
+     * is not taken for a missing resource.
+     */
+    private FTPFile[] listResource(String name) throws IOException, TransferFailedException {
+        FTPFile[] files = ftp.listFiles(name);
+        int reply = ftp.getReplyCode();
+        if ((files == null || files.length == 0) && isDataConnectionFailure(reply)) {
+            throw new TransferFailedException(
+                    "Cannot list '" + name + "'. FTP Server response: " + ftp.getReplyString());
+        }
+        return files;
+    }
+
+    private static boolean isDataConnectionFailure(int reply) {
+        // 425 cannot open, 426 aborted, 522 TLS negotiation failed (RFC 4217)
+        return reply == 425 || reply == 426 || reply == 522;
     }
 
     @Override
@@ -308,7 +347,7 @@ public class FtpWagon extends StreamWagon {
             ftpChangeDirectory(resource);
 
             String filename = PathUtils.filename(resource.getName());
-            FTPFile[] ftpFiles = ftp.listFiles(filename);
+            FTPFile[] ftpFiles = listResource(filename);
 
             if (ftpFiles == null || ftpFiles.length <= 0) {
                 throw new ResourceDoesNotExistException("Could not find file: '" + resource + "'");
@@ -386,7 +425,7 @@ public class FtpWagon extends StreamWagon {
             ftpChangeDirectory(resource);
 
             String filename = PathUtils.filename(resource.getName());
-            FTPFile[] ftpFiles = ftp.listFiles(filename);
+            FTPFile[] ftpFiles = listResource(filename);
 
             if (ftpFiles == null || ftpFiles.length <= 0) {
                 throw new ResourceDoesNotExistException("Could not find file: '" + resource + "'");
