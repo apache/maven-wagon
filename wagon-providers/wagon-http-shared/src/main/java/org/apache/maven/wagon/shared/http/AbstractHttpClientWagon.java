@@ -163,8 +163,12 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                 // is disabled the old Wagon could not replay either, and the TCK expects failure.
                 try {
                     Path buffer = Files.createTempFile("wagon-http-put-", ".tmp");
-                    Files.copy(stream, buffer, StandardCopyOption.REPLACE_EXISTING);
-                    buffer.toFile().deleteOnExit();
+                    try {
+                        Files.copy(stream, buffer, StandardCopyOption.REPLACE_EXISTING);
+                    } catch (IOException | RuntimeException e) {
+                        Files.delete(buffer);
+                        throw e;
+                    }
                     this.bufferedStream = buffer;
                     this.source = buffer.toFile();
                     this.repeatable = true;
@@ -210,12 +214,16 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
         @Override
         public void close() throws IOException {
+            deleteBuffer();
+            if (stream != null) {
+                stream.close();
+            }
+        }
+
+        private void deleteBuffer() throws IOException {
             if (bufferedStream != null) {
                 Files.deleteIfExists(bufferedStream);
                 bufferedStream = null;
-            }
-            if (stream != null) {
-                stream.close();
             }
         }
 
@@ -679,7 +687,16 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
     private void put(final InputStream stream, Resource resource, File source)
             throws TransferFailedException, AuthorizationException, ResourceDoesNotExistException {
-        put(resource, source, new WagonHttpEntity(stream, resource, this, source));
+        WagonHttpEntity entity = new WagonHttpEntity(stream, resource, this, source);
+        try {
+            put(resource, source, entity);
+        } finally {
+            try {
+                entity.deleteBuffer();
+            } catch (IOException e) {
+                fireTransferDebug("Cannot delete the buffer of " + resource.getName() + ": " + e);
+            }
+        }
     }
 
     private void put(Resource resource, File source, HttpEntity httpEntity)
