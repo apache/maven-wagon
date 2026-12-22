@@ -242,7 +242,7 @@ public class FtpWagon extends StreamWagon {
     private FTPFile[] listResource(String name) throws IOException, TransferFailedException {
         FTPFile[] files = ftp.listFiles(name);
         int reply = ftp.getReplyCode();
-        if ((files == null || files.length == 0) && isDataConnectionFailure(reply)) {
+        if (isDataConnectionFailure(reply)) {
             throw new TransferFailedException(
                     "Cannot list '" + name + "'. FTP Server response: " + ftp.getReplyString());
         }
