@@ -277,10 +277,12 @@ public abstract class AbstractJschWagon extends StreamWagon implements SshWagon,
      */
     private IdentityRepository agentIdentityRepository() {
         IdentityRepository repository = identitiesFrom(() -> new SSHAgentConnector());
-        if (repository == null) {
+        // jsch opens the Windows agent pipe as a file, which elsewhere creates a file in the working directory
+        boolean windows = System.getProperty("os.name").startsWith("Windows");
+        if (repository == null && windows) {
             repository = identitiesFrom(() -> new WindowsSSHAgentConnector());
         }
-        if (repository == null) {
+        if (repository == null && windows) {
             repository = identitiesFrom(() -> new PageantConnector());
         }
         return repository;
