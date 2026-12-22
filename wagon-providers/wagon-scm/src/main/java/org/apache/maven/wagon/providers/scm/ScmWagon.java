@@ -80,7 +80,10 @@ import org.apache.maven.wagon.resource.Resource;
  * @author <a href="carlos@apache.org">Carlos Sanchez</a>
  * @author Jason van Zyl
  *
+ * @deprecated since 3.6.0. To publish a site to SCM, use the
+ * <a href="https://maven.apache.org/plugins/maven-scm-publish-plugin/">maven-scm-publish-plugin</a>.
  */
+@Deprecated
 @Named("scm")
 public class ScmWagon extends AbstractWagon {
     @Inject
