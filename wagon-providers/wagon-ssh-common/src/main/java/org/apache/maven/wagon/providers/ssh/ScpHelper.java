@@ -23,9 +23,16 @@ import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.FileVisitOption;
+import java.nio.file.Files;
+import java.nio.file.NotDirectoryException;
+import java.nio.file.Path;
 import java.security.KeyFactory;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -42,8 +49,6 @@ import org.apache.maven.wagon.authorization.AuthorizationException;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.repository.RepositoryPermissions;
 import org.apache.maven.wagon.resource.Resource;
-import org.codehaus.plexus.util.FileUtils;
-import org.codehaus.plexus.util.StringUtils;
 
 /**
  * Scp helper for general algorithms on ssh server.
@@ -62,7 +67,7 @@ public class ScpHelper {
 
     public static String getResourceDirectory(String resourceName) {
         String dir = PathUtils.dirname(resourceName);
-        dir = StringUtils.replace(dir, "\\", "/");
+        dir = dir.replace('\\', '/');
         return dir;
     }
 
@@ -77,7 +82,7 @@ public class ScpHelper {
     }
 
     public static Resource getResource(String resourceName) {
-        String r = StringUtils.replace(resourceName, "\\", "/");
+        String r = resourceName.replace('\\', '/');
         return new Resource(r);
     }
 
@@ -173,6 +178,24 @@ public class ScpHelper {
         }
     }
 
+    /**
+     * Lists the files below {@code directory}, relative to it and separated by {@code /}. Links are followed, and a
+     * link without a target is skipped.
+     */
+    static List<String> getFileNames(File sourceDirectory) throws IOException {
+        if (!sourceDirectory.isDirectory()) {
+            throw new NotDirectoryException(sourceDirectory.getPath());
+        }
+        Path directory = sourceDirectory.toPath();
+        try (Stream<Path> paths = Files.walk(directory, FileVisitOption.FOLLOW_LINKS)) {
+            return paths.filter(Files::isRegularFile)
+                    .map(file -> directory.relativize(file).toString().replace(File.separatorChar, '/'))
+                    .collect(Collectors.toList());
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
     private static void writeZipEntry(ZipOutputStream jar, File source, String entryName) throws IOException {
         byte[] buffer = new byte[1024];
 
@@ -213,7 +236,7 @@ public class ScpHelper {
 
         String basedir = repository.getBasedir();
 
-        String destDir = StringUtils.replace(destinationDirectory, "\\", "/");
+        String destDir = destinationDirectory.replace('\\', '/');
 
         String path = getPath(basedir, destDir);
         try {
@@ -239,7 +262,7 @@ public class ScpHelper {
             zipFile = File.createTempFile("wagon", ".zip");
             zipFile.deleteOnExit();
 
-            List<String> files = FileUtils.getFileNames(sourceDirectory, "**/**", "", false);
+            List<String> files = getFileNames(sourceDirectory);
 
             createZip(files, zipFile, sourceDirectory);
         } catch (IOException e) {

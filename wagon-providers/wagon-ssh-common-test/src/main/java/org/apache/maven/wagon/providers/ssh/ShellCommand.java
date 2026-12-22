@@ -24,12 +24,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 
+import org.apache.sshd.common.util.io.IoUtils;
 import org.apache.sshd.server.Environment;
 import org.apache.sshd.server.ExitCallback;
 import org.apache.sshd.server.channel.ChannelSession;
 import org.apache.sshd.server.command.Command;
-import org.codehaus.plexus.util.cli.CommandLineUtils;
-import org.codehaus.plexus.util.cli.Commandline;
 
 /**
  * @author Olivier Lamy
@@ -76,35 +75,40 @@ public class ShellCommand implements Command {
     public void start(ChannelSession channel, Environment env) throws IOException {
         File tmpFile = File.createTempFile("wagon", "test-sh");
         tmpFile.deleteOnExit();
+        File errFile = File.createTempFile("wagon", "test-err");
+        errFile.deleteOnExit();
         int exitValue = 0;
-        CommandLineUtils.StringStreamConsumer stderr = new CommandLineUtils.StringStreamConsumer();
-        CommandLineUtils.StringStreamConsumer stdout = new CommandLineUtils.StringStreamConsumer();
+        byte[] stdout = new byte[0];
+        byte[] stderr = new byte[0];
         try {
             // hackish default commandline tools do not support ; or && so write a file with the script
             // and "/bin/sh -e " + tmpFile.getPath();
             Files.write(tmpFile.toPath(), commandLine.getBytes());
 
-            Commandline cl = new Commandline();
-            cl.setExecutable("/bin/sh");
-            cl.createArg().setFile(tmpFile);
-
-            exitValue = CommandLineUtils.executeCommandLine(cl, stdout, stderr);
+            // stderr goes to a file, so that neither stream can block the process while the other one is read
+            Process process = new ProcessBuilder("/bin/sh", tmpFile.getPath())
+                    .redirectError(errFile)
+                    .start();
+            stdout = IoUtils.toByteArray(process.getInputStream());
+            exitValue = process.waitFor();
+            stderr = Files.readAllBytes(errFile.toPath());
             System.out.println("exit value " + exitValue);
         } catch (Exception e) {
             exitValue = ERROR;
             e.printStackTrace();
         } finally {
             deleteQuietly(tmpFile);
+            deleteQuietly(errFile);
             if (exitValue != 0) {
-                err.write(stderr.getOutput().getBytes());
+                err.write(stderr);
                 err.write('\n');
                 err.flush();
-                callback.onExit(exitValue, stderr.getOutput());
+                callback.onExit(exitValue, new String(stderr));
             } else {
-                out.write(stdout.getOutput().getBytes());
+                out.write(stdout);
                 out.write('\n');
                 out.flush();
-                callback.onExit(exitValue, stdout.getOutput());
+                callback.onExit(exitValue, new String(stdout));
             }
         }
     }

@@ -18,15 +18,26 @@
  */
 package org.apache.maven.wagon.providers.ssh;
 
+import java.io.IOException;
+import java.nio.file.FileSystemLoopException;
+import java.nio.file.Files;
+import java.nio.file.NotDirectoryException;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collections;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The order in which a key file is picked out of <code>~/.ssh</code>.
+ * Tests for private key selection and for listing the files of an uploaded directory.
  */
 public class ScpHelperTest {
 
@@ -53,5 +64,27 @@ public class ScpHelperTest {
     @Test
     public void ed25519IsStillOfferedWhenTheRuntimeCannotUseIt() {
         assertTrue(Arrays.asList(ScpHelper.preferredPrivateKeyNames(false)).contains("id_ed25519"));
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void followsLinksWhenListingFiles(@TempDir Path temp) throws IOException {
+        Path source = Files.createDirectory(temp.resolve("site"));
+        Path assets = Files.createDirectory(temp.resolve("assets"));
+        Files.createFile(assets.resolve("page"));
+        Files.createSymbolicLink(source.resolve("alias"), assets);
+        Files.createSymbolicLink(source.resolve("dangling"), temp.resolve("missing"));
+
+        assertEquals(Collections.singletonList("alias/page"), ScpHelper.getFileNames(source.toFile()));
+
+        Files.createSymbolicLink(assets.resolve("back"), source);
+        assertThrows(FileSystemLoopException.class, () -> ScpHelper.getFileNames(source.toFile()));
+    }
+
+    @Test
+    void rejectsASourceThatIsNotADirectory(@TempDir Path temp) throws IOException {
+        Path file = Files.createFile(temp.resolve("page"));
+
+        assertThrows(NotDirectoryException.class, () -> ScpHelper.getFileNames(file.toFile()));
     }
 }

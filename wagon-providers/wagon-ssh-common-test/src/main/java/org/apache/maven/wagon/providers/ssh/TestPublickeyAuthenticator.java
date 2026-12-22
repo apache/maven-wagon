@@ -32,9 +32,9 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
+import org.apache.sshd.common.util.io.IoUtils;
 import org.apache.sshd.server.auth.pubkey.PublickeyAuthenticator;
 import org.apache.sshd.server.session.ServerSession;
-import org.codehaus.plexus.util.IOUtil;
 
 /**
  * @author Olivier Lamy
@@ -52,20 +52,15 @@ public class TestPublickeyAuthenticator implements PublickeyAuthenticator {
         if (!keyAuthz) {
             return false;
         }
-        InputStream in = null;
-        try {
-            in = Thread.currentThread().getContextClassLoader().getResourceAsStream("ssh-keys/id_rsa.pub");
-            PublicKey publicKey = decodePublicKey(IOUtil.toString(in));
-            in.close();
-            in = null;
+        try (InputStream in =
+                Thread.currentThread().getContextClassLoader().getResourceAsStream("ssh-keys/id_rsa.pub")) {
+            PublicKey publicKey = decodePublicKey(new String(IoUtils.toByteArray(in)));
 
             publickeyAuthenticatorRequests.add(new PublickeyAuthenticatorRequest(username, key));
 
             return ((RSAPublicKey) publicKey).getModulus().equals(((RSAPublicKey) publicKey).getModulus());
         } catch (Exception e) {
             throw new RuntimeException(e.getMessage(), e);
-        } finally {
-            IOUtil.close(in);
         }
     }
 
