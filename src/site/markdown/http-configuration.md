@@ -122,24 +122,13 @@ The merge, in `ConfigurationUtils.merge(base, local)`:
 
 - if only one of the two is present, it is used as-is;
 - otherwise `all` is copied and then the per-method block is layered on top:
-  `headers` and `params` are merged key by key (the per-method value wins);
-  `useDefaultHeaders` is taken from the per-method block if it was set explicitly;
-  `connectionTimeout` and `readTimeout` are taken from the per-method block only if
-  they differ from `Wagon.DEFAULT_CONNECTION_TIMEOUT` and `Wagon.DEFAULT_READ_TIMEOUT`
-  respectively.
+  `headers` and `params` are merged key by key, and every other property is taken
+  from the per-method block if it was set explicitly. The per-method value wins.
 
-That last rule has a consequence worth knowing: you cannot use a per-method block to
-set a timeout *back* to the default value. Writing `<readTimeout>1800000</readTimeout>`
-inside `<get>` is indistinguishable from not writing it at all, and the value from
-`<all>` survives.
-
-**`usePreemptive` is not carried through the merge at all.** The copy step does not
-copy it and the merge step does not apply it, so if both `<all>` and the block for
-the method in question are present, the effective `usePreemptive` is always `false`.
-Set it in `<all>` and leave that method's own block out, or set it only in the
-method block and leave `<all>` out. This is what
-`HttpWagonPreemptiveTest` does — it configures nothing but
-`setAll(new HttpMethodConfiguration().setUsePreemptive(true))`.
+A property the per-method block leaves unset is inherited from `<all>`. An explicit
+value overrides it even when it equals the default, so
+`<readTimeout>1800000</readTimeout>` inside `<get>` sets the timeout back to the
+default.
 
 ### Writing `headers` and `params`
 
@@ -271,8 +260,7 @@ request already carries an `Authorization: Basic` header:
 </configuration>
 ```
 
-Note the merge caveat above: adding a `<get>` block alongside this would switch
-preemptive authentication back off.
+A per-method block inherits this setting unless it sets `usePreemptive` itself.
 
 Preemptive Basic authentication is only ever Basic — the cache entry is a
 `BasicScheme`. It has no effect on Digest or NTLM.
@@ -468,6 +456,5 @@ redirects, and a generous read timeout for uploads:
 </server>
 ```
 
-Everything is in `<all>` on purpose: adding a `<get>` or `<put>` block would drop
-`usePreemptive`. Where a per-method setting is unavoidable, use `params` — those do
-merge correctly.
+A `<get>` or `<put>` block added to this example overrides only the properties it
+sets and inherits the rest from `<all>`.
