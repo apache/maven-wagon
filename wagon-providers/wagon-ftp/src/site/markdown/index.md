@@ -45,6 +45,12 @@ It enables Maven to use remote repositories stored in FTP servers. It doesn't al
 - `securityProtocol` default: **TLS**, FTPS security protocol, TLS or SSL
 - `implicit` default: **false**
 - `endpointChecking` default: **true**
+- `dataChannelProtection` default: **P**, FTPS only. `C` sends file content and listings unencrypted, an empty value
+  sends no `PROT` command
+
+A server which requires the data connection to reuse the TLS session of the control connection, the default of vsftpd
+and ProFTPD, rejects the protected data connection of this provider. Relax that requirement on the server, or set
+`dataChannelProtection` to `C` if the server accepts it.
 # Sample Configuration
 
 ## pom.xml
