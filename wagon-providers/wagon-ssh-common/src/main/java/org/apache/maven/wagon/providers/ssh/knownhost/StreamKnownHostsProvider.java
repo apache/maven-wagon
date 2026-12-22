@@ -25,8 +25,7 @@ import java.io.InputStream;
 import java.io.StringReader;
 import java.util.HashSet;
 import java.util.Set;
-
-import org.codehaus.plexus.util.StringUtils;
+import java.util.StringTokenizer;
 
 /**
  * Provides known hosts from a file
@@ -61,9 +60,9 @@ public class StreamKnownHostsProvider extends AbstractKnownHostsProvider {
         do {
             line = br.readLine();
             if (line != null) {
-                String tokens[] = StringUtils.split(line);
-                if (tokens.length == 3) {
-                    hosts.add(new KnownHostEntry(tokens[0], tokens[1], tokens[2]));
+                StringTokenizer tokens = new StringTokenizer(line);
+                if (tokens.countTokens() == 3) {
+                    hosts.add(new KnownHostEntry(tokens.nextToken(), tokens.nextToken(), tokens.nextToken()));
                 }
             }
 
