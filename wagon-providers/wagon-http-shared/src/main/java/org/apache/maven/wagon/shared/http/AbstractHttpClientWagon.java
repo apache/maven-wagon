@@ -143,38 +143,12 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
         private File source;
 
-        private Path bufferedStream;
+        private final long length;
 
-        private long length = -1;
-
-        private boolean repeatable;
-
-        private WagonHttpEntity(final InputStream stream, final Resource resource, final Wagon wagon, final File source)
-                throws TransferFailedException {
+        private WagonHttpEntity(InputStream stream, Resource resource, Wagon wagon, File source) {
             super((org.apache.hc.core5.http.ContentType) null, null, false);
-            if (source != null) {
-                this.source = source;
-                this.repeatable = true;
-            } else if (isPutExpectContinueEnabled()) {
-                // With Expect: 100-continue the server may answer before the body is sent.
-                // HttpClient 5 only replays a repeatable entity on a redirect/401, so buffer
-                // the stream to preserve the HttpClient 4 based wagon behaviour in that case. When
-                // expect-continue is disabled the old Wagon could not replay either, and the TCK
-                // expects failure.
-                try {
-                    Path buffer = Files.createTempFile("wagon-http-put-", ".tmp");
-                    Files.copy(stream, buffer, StandardCopyOption.REPLACE_EXISTING);
-                    buffer.toFile().deleteOnExit();
-                    this.bufferedStream = buffer;
-                    this.source = buffer.toFile();
-                    this.repeatable = true;
-                } catch (IOException e) {
-                    throw new TransferFailedException("Cannot buffer stream for HTTP PUT", e);
-                }
-            } else {
-                this.stream = stream;
-                this.repeatable = false;
-            }
+            this.source = source;
+            this.stream = stream;
             this.resource = resource;
             this.length = resource == null ? -1 : resource.getContentLength();
 
@@ -205,15 +179,11 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         }
 
         public boolean isRepeatable() {
-            return repeatable;
+            return source != null;
         }
 
         @Override
         public void close() throws IOException {
-            if (bufferedStream != null) {
-                Files.deleteIfExists(bufferedStream);
-                bufferedStream = null;
-            }
             if (stream != null) {
                 stream.close();
             }
@@ -664,7 +634,26 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
     private void put(final InputStream stream, Resource resource, File source)
             throws TransferFailedException, AuthorizationException, ResourceDoesNotExistException {
-        put(resource, source, new WagonHttpEntity(stream, resource, this, source));
+        if (source != null || !isPutExpectContinueEnabled()) {
+            put(resource, source, new WagonHttpEntity(stream, resource, this, source));
+            return;
+        }
+
+        // HttpClient 5 needs a repeatable body for redirects and authentication challenges.
+        // Keep the buffer for the entire PUT, including retries, even when no response is received.
+        try {
+            Path buffer = createPutBuffer();
+            try (Closeable cleanup = () -> Files.deleteIfExists(buffer)) {
+                Files.copy(stream, buffer, StandardCopyOption.REPLACE_EXISTING);
+                put(resource, null, new WagonHttpEntity(null, resource, this, buffer.toFile()));
+            }
+        } catch (IOException e) {
+            throw new TransferFailedException("Cannot manage temporary buffer for HTTP PUT", e);
+        }
+    }
+
+    Path createPutBuffer() throws IOException {
+        return Files.createTempFile("wagon-http-put-", ".tmp");
     }
 
     private void put(Resource resource, File source, HttpEntity httpEntity)
