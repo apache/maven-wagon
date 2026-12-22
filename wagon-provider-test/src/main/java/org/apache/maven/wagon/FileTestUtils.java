@@ -163,8 +163,7 @@ public class FileTestUtils {
                 }
                 // Git stores object files read-only on Windows.
                 path.toFile().setWritable(true);
-                // The WebDAV test server never closes files it serves; only a collection releases them.
-                System.gc();
+                // Allow Windows to release a recently closed handle before retrying.
                 try {
                     Thread.sleep(DELETE_RETRY_DELAY_MS);
                 } catch (InterruptedException interrupted) {
