@@ -194,6 +194,17 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
         }
     }
 
+    /** Renders the command line for logging, masking the argument that follows {@code -pw}. */
+    static String describe(Commandline commandLine) {
+        StringBuilder sb = new StringBuilder(commandLine.getLiteralExecutable());
+        String previous = null;
+        for (String argument : commandLine.getArguments()) {
+            sb.append(' ').append("-pw".equals(previous) ? "*****" : argument);
+            previous = argument;
+        }
+        return sb.toString();
+    }
+
     protected boolean isPuTTY() {
         String exe = sshExecutable.toLowerCase(Locale.ENGLISH);
         return exe.contains("plink") || exe.contains("klink");
