@@ -88,8 +88,8 @@ with the same six properties:
 | `useDefaultHeaders` | boolean | `true` |
 | `headers` | `Properties` | empty |
 | `params` | `Properties` | empty |
-| `connectionTimeout` | int, milliseconds | 60000 |
-| `readTimeout` | int, milliseconds | 1800000, or the value of the `maven.wagon.rto` system property |
+| `connectionTimeout` | int, milliseconds | the Wagon's own timeout, 60000 unless the caller sets it |
+| `readTimeout` | int, milliseconds | the Wagon's own read timeout, 1800000 or the value of the `maven.wagon.rto` system property unless the caller sets it |
 | `usePreemptive` | boolean | `false`, `true` for `PUT` |
 
 ```xml
@@ -280,12 +280,8 @@ lets you override `host`, `port` and `realm`.
 `host` and `port` accept the literal string `ANY` to mean "match anything", and
 setting `host`, `port` and `realm` all to `ANY` yields `AuthScope.ANY`.
 
-`realm` does not work that way, and it is worth being explicit about it because the
-asymmetry is easy to trip over. Omitting `realm` gives you `AuthScope.ANY_REALM`,
-which is what "match any realm" means. Setting it to any value — *including* `ANY`,
-unless `host` and `port` are `ANY` too — matches that string verbatim, so
-`<realm>ANY</realm>` on its own produces a scope that only matches a server whose
-realm is literally `ANY`. Leave `realm` out unless you mean to pin it.
+For `realm`, leaving it out and setting it to `ANY` both give `AuthScope.ANY_REALM`, which matches any realm. Any
+other value matches that string only.
 
 This is the setting to reach for when credentials are not being sent because the
 server's realm or port does not match what Wagon derived from the URL — for instance
@@ -300,19 +296,6 @@ The two scopes are held in fields named `basicAuth` (for the target) and `proxyA
     <host>ANY</host>
     <port>ANY</port>
     <realm>ANY</realm>
-  </basicAuth>
-</configuration>
-```
-
-That is the all-`ANY` case, which short-circuits to `AuthScope.ANY` and so does match
-any realm. To widen only the host and port, omit `realm` rather than setting it to
-`ANY`:
-
-```xml
-<configuration>
-  <basicAuth>
-    <host>ANY</host>
-    <port>ANY</port>
   </basicAuth>
 </configuration>
 ```

@@ -92,7 +92,7 @@ that provider for repositories and for `distributionManagement`:
     <extension>
       <groupId>org.apache.maven.wagon</groupId>
       <artifactId>wagon-ftp</artifactId>
-      <version>3.5.3</version>
+      <version>3.6.0</version>
     </extension>
   </extensions>
 </build>
@@ -100,18 +100,19 @@ that provider for repositories and for `distributionManagement`:
 
 ### Programmatically
 
-Providers are Plexus components with role `org.apache.maven.wagon.Wagon` — the
-constant `Wagon.ROLE` — and role hint equal to the URL scheme. Each is declared with
-`instantiation-strategy="per-lookup"`, so every lookup gives you a fresh instance;
-a Wagon is not safe to share between concurrent sessions.
+Providers are JSR-330 components, looked up with the role `org.apache.maven.wagon.Wagon`, the constant
+`Wagon.ROLE`, and a role hint equal to the URL scheme. Every lookup gives you a new instance; a Wagon is not safe to
+share between concurrent sessions.
+
+With `org.eclipse.sisu.plexus`, `org.eclipse.sisu.inject` and their dependencies on the class path, turn index
+scanning on. A `DefaultPlexusContainer` with default settings does not find the providers.
 
 ```java
-PlexusContainer container = new DefaultPlexusContainer();
+ContainerConfiguration config = new DefaultContainerConfiguration();
+config.setClassPathScanning(PlexusConstants.SCANNING_INDEX);
+PlexusContainer container = new DefaultPlexusContainer(config);
 Wagon wagon = (Wagon) container.lookup(Wagon.ROLE, "http");
 ```
-
-Put the provider artifact on the classpath and the component descriptor it carries in
-`META-INF/plexus/components.xml` is picked up automatically.
 
 ## The lifecycle
 

@@ -139,87 +139,44 @@ hint `scp`, `ScpExternalCommandExecutor` under hint `scpexe`. Failures are repor
 
 ## Registering a provider
 
-A provider is a Plexus component with role `org.apache.maven.wagon.Wagon` and a
-role hint equal to the URL scheme it handles. There are two ways to declare it, and
-both are in use in this repository.
-
-### Javadoc tag (most providers)
-
-Put a `@plexus.component` tag in the class Javadoc:
+A provider is a JSR-330 component: annotate the class with `@Named`, using the URL scheme it handles as the name.
 
 ```java
-/**
- * Wagon Provider for Local File System
- *
- * @plexus.component role="org.apache.maven.wagon.Wagon" role-hint="file" instantiation-strategy="per-lookup"
- */
+@Named("file")
 public class FileWagon extends StreamWagon {
 ```
 
-The tag is processed at build time by `plexus-component-metadata`, which generates
-`META-INF/plexus/components.xml` into the jar. Every provider module enables it:
+The build indexes the annotated classes into `META-INF/sisu/javax.inject.Named` in the jar, which Maven and other
+Sisu containers read. The same annotation registers the non-`Wagon` components in `wagon-ssh-common`.
 
-```xml
-<build>
-  <plugins>
-    <plugin>
-      <groupId>org.codehaus.plexus</groupId>
-      <artifactId>plexus-component-metadata</artifactId>
-    </plugin>
-  </plugins>
-</build>
+Do not add `@Singleton`. A Wagon holds connection state, so each lookup has to return a new instance.
+
+### One class, several schemes
+
+A class carries one name. For each further scheme, add an empty subclass with its own name, as `wagon-http` does:
+
+```java
+@Named("https")
+public class HttpsWagon extends HttpWagon {}
 ```
 
-The plugin version and its `generate-metadata` execution are pinned in
-`wagon-providers/pom.xml`. The same mechanism registers the non-`Wagon` components in
-`wagon-ssh-common` — `KnownHostsProvider` under hints `file`, `single` and `null`, and
-`InteractiveUserInfo`.
-
-Use `instantiation-strategy="per-lookup"`. A Wagon holds connection state, so a
-singleton would be shared across sessions.
-
-### Hand-written descriptor
-
-When one implementation class serves several hints, it is simpler to write
-`src/main/resources/META-INF/plexus/components.xml` yourself. `wagon-http` does this
-to bind `HttpWagon` to both `http` and `https`:
-
-```xml
-<component-set>
-  <components>
-    <component>
-      <role>org.apache.maven.wagon.Wagon</role>
-      <role-hint>http</role-hint>
-      <implementation>org.apache.maven.wagon.providers.http.HttpWagon</implementation>
-      <instantiation-strategy>per-lookup</instantiation-strategy>
-    </component>
-    <component>
-      <role>org.apache.maven.wagon.Wagon</role>
-      <role-hint>https</role-hint>
-      <implementation>org.apache.maven.wagon.providers.http.HttpWagon</implementation>
-      <instantiation-strategy>per-lookup</instantiation-strategy>
-    </component>
-  </components>
-</component-set>
-```
-
-`wagon-webdav-jackrabbit` does the same for `dav`, `davs`, `dav+http` and `dav+https`.
+`wagon-webdav-jackrabbit` does the same for `davs`, `dav+http` and `dav+https`.
 
 ### Configurable properties
 
-Fields tagged `@plexus.configuration` become settable from a `<configuration>` block
-— in a Maven build, the one inside `<server>` in `settings.xml`:
+A property can be set from a `<configuration>` block, in a Maven build the one inside `<server>` in `settings.xml`,
+when the field has a matching setter:
 
 ```java
-/**
- * @plexus.configuration default-value="true"
- */
 private boolean passiveMode = true;
+
+public void setPassiveMode(boolean passiveMode) {
+    this.passiveMode = passiveMode;
+}
 ```
 
-The element name is the field name, and Plexus needs a matching setter to be
-reachable from outside. See the [HTTP Configuration guide](./http-configuration.html)
-for the largest example of this in the project.
+The element name is the field name. See the [HTTP Configuration guide](./http-configuration.html) for the largest
+example of this in the project.
 
 ## Testing with `wagon-provider-test`
 
@@ -251,12 +208,12 @@ Hooks worth knowing:
 | `getAuthInfo()` | credentials to connect with; defaults to an empty `AuthenticationInfo` |
 | `getPermissions()` | `RepositoryPermissions` for the test repository |
 | `getWagon()` | override to configure the instance under test |
-| `customizeContext()` | add values to the Plexus context |
 | `supportsGetIfNewer()` | return `false` to skip the conditional-download tests |
 | `getExpectedLastModifiedOnGet(Repository, Resource)` | what the provider should report as last-modified |
 | `getExpectedContentLengthOnGet(int)` | what it should report as content length |
 | `assertOnTransferProgress()` | return `false` if progress event counts cannot be asserted |
-| `testSkipped` | set in `setUp` to make `runTest()` skip the test entirely |
+
+To skip tests, use a JUnit assumption, for example in `setupWagonTestingFixtures()`.
 
 What you inherit: a file round trip (`testWagon`), the three `getIfNewer` cases,
 `putDirectory` in four shapes (including a deep destination, an existing directory,
@@ -371,18 +328,25 @@ and in `src/test/resources/META-INF/plexus/components.xml`:
       <implementation>org.apache.maven.wagon.tck.http.WagonTestCaseConfigurator</implementation>
       <configuration>
         <wagonHint>http</wagonHint>
-        <useCaseConfigs>
-          <highLatencyLowTimeout>
-            <unsupported/>
-          </highLatencyLowTimeout>
-          <inifiniteLatencyTimeout>
-            <unsupported/>
-          </inifiniteLatencyTimeout>
-        </useCaseConfigs>
+        <useCaseConfigsResource>META-INF/wagon-tck/http-use-cases.xml</useCaseConfigsResource>
       </configuration>
     </component>
   </components>
 </component-set>
+```
+
+The use cases go into the resource named by `<useCaseConfigsResource>`, here
+`src/test/resources/META-INF/wagon-tck/http-use-cases.xml`:
+
+```xml
+<useCaseConfigs>
+  <highLatencyLowTimeout>
+    <unsupported/>
+  </highLatencyLowTimeout>
+  <inifiniteLatencyTimeout>
+    <unsupported/>
+  </inifiniteLatencyTimeout>
+</useCaseConfigs>
 ```
 
 `<wagonHint>` is the role hint to look up. Each child of `<useCaseConfigs>` is named
@@ -394,7 +358,7 @@ the element name must match the method name exactly.
 
 A provider with no `WagonTestCaseConfigurator` configuration at all will fail to look
 one up; the configurator component itself must be declared even if
-`<useCaseConfigs>` is empty.
+`<useCaseConfigsResource>` is left out.
 
 ### Run the TCK classes, do not subclass them from your own package
 

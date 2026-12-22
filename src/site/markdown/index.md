@@ -71,17 +71,30 @@ Wagon defines a [unified API](./wagon-provider-api/), and it currently has the f
 
 Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
 
+- **Dependencies.** No Wagon artifact depends on `plexus-utils` any more. A project which used it through
+  `wagon-provider-api` needs to declare it. `wagon-ftp` needs `commons-io` through `commons-net` 3.13.0, so add it when
+  you copy the provider's jars into Maven's `lib` directory.
 - **Component descriptors.** The providers no longer ship `META-INF/plexus/components.xml`; they are indexed in
   `META-INF/sisu`. Maven is not affected. `plexus-container-default`, and a Sisu container with classpath scanning
   switched off, no longer find them.
 - **Test support classes.** `WagonTestCase` and the classes built on it use JUnit 5 and no longer extend
-  `PlexusTestCase`; `customizeContext()`, `runTest()` and `verifyMock()` are gone. Tests of an external provider
+  `PlexusTestCase`; `customizeContext()`, `runTest()`, `verifyMock()` and `testSkipped` are gone. The HTTP TCK reads its
+  use cases from the resource named by `useCaseConfigsResource`. Tests of an external provider
   written against 3.5.3 need to be adapted.
 - **FTPS** protects the data connection by default, see `dataChannelProtection` in the
   [FTP provider](./wagon-providers/wagon-ftp/).
 - **SSH** uses the `com.github.mwiede:jsch` fork. It has the same packages as `com.jcraft:jsch`, so keep only one of
   them on a class path. Pageant needs JNA, which is no longer a dependency.
 - **HTTP headers** configured for a repository are not sent to another origin on a redirect.
+  `-Dmaven.wagon.http.originScopedHeaders=false` restores the previous behavior.
+- **HTTP timeouts.** An `httpConfiguration` which sets no timeout no longer replaces the Wagon's timeouts with 60 seconds
+  to connect and 30 minutes to read. Set `connectionTimeout` to choose a value.
+- **Basic authentication.** A `basicAuth` realm of `ANY` matches any realm.
+- **SSH authentication** tries a key named in `settings.xml`, then the SSH agent, then a default key file, which is
+  `id_ed25519`, `id_ecdsa` or `id_rsa`, with `id_ed25519` last on a Java runtime without Ed25519. `id_dsa` is no longer
+  looked for.
+- **SCM** uses Maven SCM 2. Do not keep `maven-scm-api` 1.x next to `wagon-scm`, see the
+  [SCM provider](./wagon-providers/wagon-scm/).
 
 # Deprecation Notice
 

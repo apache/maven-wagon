@@ -33,6 +33,12 @@ This component is an implementation of Wagon provider for SCM (Source Control Ma
 
 It enables Maven to use remote repositories stored in SCM systems (Subversion, Git, ...) and to store Maven sites in SCMs.
 
+# Maven SCM version
+
+`wagon-scm` 3.6.0 uses Maven SCM 2. Declare SCM providers such as `maven-scm-provider-gitexe` in a 2.x version. A
+`maven-scm-api` 1.x declared next to `wagon-scm` fails with `AbstractMethodError`, unless `maven-scm-manager-plexus` and
+the provider are pinned to the same version.
+
 # Features
 
 - Deploy files and directories to several SCM using Maven SCM (only tested with Git and Subversion)
