@@ -26,6 +26,7 @@ import java.io.OutputStream;
 import java.nio.charset.Charset;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.maven.wagon.CommandExecutionException;
 import org.apache.maven.wagon.TransferFailedException;
@@ -42,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -149,10 +151,25 @@ public class ExternalScpWagonTest {
     @Test
     void terminatesChildOnInterruption() throws Exception {
         Process process = processWithOutput(new ByteArrayInputStream(new byte[0]));
+        when(process.isAlive()).thenReturn(true);
         when(process.waitFor()).thenThrow(new InterruptedException());
+        when(process.waitFor(1, TimeUnit.SECONDS)).thenReturn(true);
 
         assertThrows(InterruptedException.class, () -> ScpExternalWagon.collectOutput(process, null, null));
         verify(process).destroy();
+        verify(process, never()).destroyForcibly();
+    }
+
+    @Test
+    void forcesTerminationIfTheChildDoesNotStop() throws Exception {
+        Process process = processWithOutput(new ByteArrayInputStream(new byte[0]));
+        when(process.isAlive()).thenReturn(true);
+        when(process.waitFor()).thenThrow(new InterruptedException());
+        when(process.waitFor(1, TimeUnit.SECONDS)).thenReturn(false);
+
+        assertThrows(InterruptedException.class, () -> ScpExternalWagon.collectOutput(process, null, null));
+        verify(process).destroy();
+        verify(process).destroyForcibly();
     }
 
     @Test
@@ -164,6 +181,8 @@ public class ExternalScpWagonTest {
             }
         });
 
+        when(process.isAlive()).thenReturn(true, false);
+        when(process.waitFor(1, TimeUnit.SECONDS)).thenReturn(true);
         assertThrows(IOException.class, () -> ScpExternalWagon.collectOutput(process, null, null));
         verify(process, atLeastOnce()).destroy();
     }

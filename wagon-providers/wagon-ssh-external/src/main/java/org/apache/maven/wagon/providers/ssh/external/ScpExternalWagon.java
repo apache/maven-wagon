@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.StringTokenizer;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.maven.wagon.AbstractWagon;
 import org.apache.maven.wagon.CommandExecutionException;
@@ -389,9 +390,11 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
     static int collectOutput(Process process, StringBuilder out, StringBuilder err)
             throws IOException, InterruptedException {
         // Do not leave a transfer running when the build is stopped.
-        Thread shutdownHook = new Thread(process::destroy, "wagon-ssh-shutdown");
-        Runtime.getRuntime().addShutdownHook(shutdownHook);
+        Thread shutdownHook = new Thread(() -> stopChild(process), "wagon-ssh-shutdown");
+        boolean registered = false;
         try {
+            Runtime.getRuntime().addShutdownHook(shutdownHook);
+            registered = true;
             // Neither batch client receives input from Wagon.
             process.getOutputStream().close();
             StreamConsumer stdout = new StreamConsumer(process, process.getInputStream(), out);
@@ -403,13 +406,30 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
             stderr.await();
             return exitCode;
         } finally {
-            // Not destroyForcibly(): scp has to stop the ssh process that it started.
-            process.destroy();
-            try {
-                Runtime.getRuntime().removeShutdownHook(shutdownHook);
-            } catch (IllegalStateException e) {
-                // The JVM is already shutting down and runs the hook itself.
+            stopChild(process);
+            if (registered) {
+                try {
+                    Runtime.getRuntime().removeShutdownHook(shutdownHook);
+                } catch (IllegalStateException e) {
+                    // The JVM is already shutting down and runs the hook itself.
+                }
             }
+        }
+    }
+
+    private static void stopChild(Process process) {
+        if (!process.isAlive()) {
+            return;
+        }
+        // Give scp time to stop its ssh child before escalating.
+        process.destroy();
+        try {
+            if (!process.waitFor(1, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+            }
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -446,7 +466,7 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
             } catch (IOException e) {
                 failure = e;
                 // The child could otherwise block forever on the undrained pipe.
-                process.destroy();
+                stopChild(process);
             }
         }
     }
