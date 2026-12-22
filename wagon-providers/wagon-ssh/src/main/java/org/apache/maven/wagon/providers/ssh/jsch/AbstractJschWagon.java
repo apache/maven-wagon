@@ -271,7 +271,7 @@ public abstract class AbstractJschWagon extends StreamWagon implements SshWagon,
      * <p>
      * Three kinds of agent are tried in turn: the OpenSSH agent named by <code>SSH_AUTH_SOCK</code>, the
      * Win32 OpenSSH agent, and Pageant. Every one of them is optional and each has its own prerequisites --
-     * the first needs a Unix domain socket, which the JDK itself provides only from Java 16, and Pageant
+     * the first needs a Unix domain socket, which junixsocket provides before Java 16, and Pageant
      * needs JNA, which is not a dependency of this provider. Each is therefore both constructed and used
      * inside its own guard, so that a missing class is one skipped agent rather than a failure to load.
      */
