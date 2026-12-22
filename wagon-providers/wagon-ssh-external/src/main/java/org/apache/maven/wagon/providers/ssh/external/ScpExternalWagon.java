@@ -165,7 +165,7 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
 
         cl.createArg().setValue(command);
 
-        fireSessionDebug("Executing command: " + cl.toString());
+        fireSessionDebug("Executing command: " + describe(cl));
 
         try {
             CommandLineUtils.StringStreamConsumer out = new CommandLineUtils.StringStreamConsumer();
@@ -185,6 +185,17 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
         } catch (CommandLineException e) {
             throw new CommandExecutionException("Error executing command line", e);
         }
+    }
+
+    /** Renders the command line for logging, masking the argument that follows {@code -pw}. */
+    static String describe(Commandline commandLine) {
+        StringBuilder sb = new StringBuilder(commandLine.getLiteralExecutable());
+        String previous = null;
+        for (String argument : commandLine.getArguments()) {
+            sb.append(' ').append("-pw".equals(previous) ? "*****" : argument);
+            previous = argument;
+        }
+        return sb.toString();
     }
 
     protected boolean isPuTTY() {
@@ -278,7 +289,7 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
             throws TransferFailedException, ResourceDoesNotExistException, AuthorizationException {
         Commandline cl = buildCommandLine(resource, localFile, put);
 
-        fireSessionDebug("Executing command: " + cl.toString());
+        fireSessionDebug("Executing command: " + describe(cl));
 
         try {
             CommandLineUtils.StringStreamConsumer err = new CommandLineUtils.StringStreamConsumer();
