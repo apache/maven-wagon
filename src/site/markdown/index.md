@@ -67,6 +67,25 @@ Wagon defines a [unified API](./wagon-provider-api/), and it currently has the f
           <area shape="rect" coords="340,358,493,391" alt="maven-scm-api" href="/scm/maven-scm-api/" />
         </map> 
 
+# Upgrade from 3.5.3 to 4.0.0-M1
+
+Wagon 4.0.0-M1 requires Java 8. The following changes can affect an existing setup:
+
+- **Apache HttpClient 5** replaces HttpClient 4 in the HTTP and WebDAV providers. Classes which use
+  `org.apache.http` types of these providers need to move to `org.apache.hc`, and the
+  `maven.wagon.http.serviceUnavailableRetryStrategy.*` properties have no effect.
+- **Component descriptors.** The providers no longer ship `META-INF/plexus/components.xml`; they are indexed in
+  `META-INF/sisu`. Maven is not affected. `plexus-container-default`, and a Sisu container with classpath scanning
+  switched off, no longer find them.
+- **Test support classes.** `WagonTestCase` and the classes built on it use JUnit 5 and no longer extend
+  `PlexusTestCase`; `customizeContext()`, `runTest()` and `verifyMock()` are gone. Tests of an external provider
+  written against 3.5.3 need to be adapted.
+- **FTPS** protects the data connection by default, see `dataChannelProtection` in the
+  [FTP provider](./wagon-providers/wagon-ftp/).
+- **SSH** uses the `com.github.mwiede:jsch` fork. It has the same packages as `com.jcraft:jsch`, so keep only one of
+  them on a class path. Pageant needs JNA, which is no longer a dependency.
+- **HTTP headers** configured for a repository are not sent to another origin on a redirect.
+
 # Deprecation Notice
 
 The following Wagon providers are deprecated and will be removed in version 4.0.0:
