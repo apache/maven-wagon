@@ -22,6 +22,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -152,7 +153,7 @@ public class FileTestUtils {
     private static void delete(Path path) throws IOException {
         try {
             Files.delete(path);
-        } catch (java.nio.file.AccessDeniedException e) {
+        } catch (AccessDeniedException e) {
             // Git stores object files read-only on Windows; clear the flag and retry once.
             path.toFile().setWritable(true);
             Files.delete(path);
