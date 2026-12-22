@@ -55,6 +55,8 @@ class FtpWagonFailureReplyTest {
 
     private boolean failListing;
 
+    private boolean abortListing;
+
     private final FtpWagon wagon = new FtpWagon() {
         @Override
         protected FTPClient createClient() {
@@ -76,6 +78,9 @@ class FtpWagonFailureReplyTest {
 
                 @Override
                 public int getReplyCode() {
+                    if (abortListing) {
+                        return 426;
+                    }
                     return listingFailed ? 425 : super.getReplyCode();
                 }
             };
@@ -137,5 +142,12 @@ class FtpWagonFailureReplyTest {
         assertThrows(
                 TransferFailedException.class,
                 () -> wagon.get("existing", directory.resolve("destination").toFile()));
+    }
+
+    @Test
+    void abortedListingIsNotReturnedAsComplete() {
+        abortListing = true;
+
+        assertThrows(TransferFailedException.class, () -> wagon.getFileList(""));
     }
 }
