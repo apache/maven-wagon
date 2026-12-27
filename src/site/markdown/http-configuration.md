@@ -163,6 +163,9 @@ containing characters that are not.
 Headers from the configuration are applied with `setHeader`, so they replace any
 header of the same name that the provider had already added.
 
+They are sent only to the origin of the repository, not to another host that a redirect
+leads to. See `maven.wagon.http.originScopedHeaders` in [System properties](#System_properties).
+
 `User-Agent` gets special handling: `getUserAgent(HttpUriRequest)` looks it up in
 `httpHeaders` first, then in the merged method configuration's `headers`, and the
 result is set on the request. If nothing supplies one, no `User-Agent` is added by
@@ -375,6 +378,12 @@ starts — on the command line, or in `MAVEN_OPTS`.
 | Property | Default | Effect |
 | --- | --- | --- |
 | `maven.wagon.rto` | `1800000` | default read timeout in milliseconds |
+
+### Headers
+
+| Property | Default | Effect |
+| --- | --- | --- |
+| `maven.wagon.http.originScopedHeaders` | `true` | send configured headers only to the origin of the repository; `false` also sends them to other hosts on a redirect |
 
 ### TLS
 

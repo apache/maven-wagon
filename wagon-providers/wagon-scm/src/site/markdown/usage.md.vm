@@ -46,7 +46,7 @@ There are some **shortcomings** to simply using Wagon SCM provider with site plu
 - deploying site to SCM will require obsolete pages deletion, which is not done,
 - site plugin way make one commit per file.
 
-**Prefer [maven-scm-publish-plugin](http://maven.apache.org/plugins/maven-scm-publish-plugin/) to publish your site to SCM**
+**Prefer [maven-scm-publish-plugin](/plugins/maven-scm-publish-plugin/) to publish your site to SCM**
 
 The site plugin behaves differently, require these be added as dependencies instead of extensions. See [ Adding a Protocol to Deploy the Site](/plugins/maven-site-plugin/examples/adding-deploy-protocol.html).
 
@@ -147,17 +147,12 @@ Same as before, but changing svnexe to gitexe and using a Git url.
       <url>scm:git:ssh://git@github.com/myuser/myproject.git</url>
     </site>
   </distributionManagement>
-  <!-- if the extension mecanism do not work, use plugin dependency instead -->
+  <!-- if the extension mechanism does not work, use plugin dependencies instead -->
   <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-site-plugin</artifactId>
         <version>${mavenSitePluginVersion}</version>
         <dependencies>
-            <dependency>
-                <groupId>org.apache.maven.doxia</groupId>
-                <artifactId>doxia-module-markdown</artifactId>
-                <version>${mavenScmVersion}</version>
-               </dependency>
             <dependency>
                 <groupId>org.apache.maven.scm</groupId>
                 <artifactId>maven-scm-provider-gitexe</artifactId>
@@ -166,7 +161,7 @@ Same as before, but changing svnexe to gitexe and using a Git url.
             <dependency>
                 <groupId>org.apache.maven.wagon</groupId>
                 <artifactId>wagon-scm</artifactId>
-                <version>${mavenScmVersion}</version>
+                <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.maven.scm</groupId>

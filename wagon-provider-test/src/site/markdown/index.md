@@ -26,5 +26,6 @@ under the License.
 
 # Maven Wagon Test
 
-Suite of tests for Wagon implementations
+Reusable JUnit 5 test cases for Wagon implementations. The
+[Development and Testing Guide](../developer-guide.html#Testing_with_wagon-provider-test) describes how to use them.
 
