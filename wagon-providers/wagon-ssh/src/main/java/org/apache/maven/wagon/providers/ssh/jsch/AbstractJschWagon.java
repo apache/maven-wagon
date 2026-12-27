@@ -120,21 +120,17 @@ public abstract class AbstractJschWagon extends StreamWagon implements SshWagon,
             throw new AuthenticationException(e.getMessage());
         }
 
-        // Can only pick one method of authentication, so pick them in order of how deliberate they are:
-        // a key named in the settings first, then the agent, and only then a key file that merely happened
-        // to be lying in ~/.ssh. Letting a found key file outrank the agent means an agent is never reached
-        // on a machine that has one of those files, which is most of them.
+        // Offer keys in order of how deliberate they are: only the key named in the settings if there is one,
+        // otherwise the agent's keys and then a key file that merely happened to be lying in ~/.ssh. The key file
+        // must not hide the agent, and an agent that holds only unrelated keys must not hide the key file.
+        boolean privateKeyFound = privateKey != null && privateKey.exists();
         boolean privateKeyConfigured = authenticationInfo.getPrivateKey() != null;
 
-        if (privateKeyConfigured && privateKey != null && privateKey.exists()) {
+        IdentityRepository agent = privateKeyConfigured && privateKeyFound ? null : agentIdentityRepository();
+        if (agent != null) {
+            sch.setIdentityRepository(privateKeyFound ? withKeyFile(agent, privateKey) : agent);
+        } else if (privateKeyFound) {
             useIdentityFile(sch, privateKey);
-        } else {
-            IdentityRepository agent = agentIdentityRepository();
-            if (agent != null) {
-                sch.setIdentityRepository(agent);
-            } else if (privateKey != null && privateKey.exists()) {
-                useIdentityFile(sch, privateKey);
-            }
         }
 
         String host = getRepository().getHost();
@@ -265,6 +261,19 @@ public abstract class AbstractJschWagon extends StreamWagon implements SshWagon,
         }
     }
 
+    private IdentityRepository withKeyFile(IdentityRepository agent, File privateKey) {
+        // a JSch of its own reads the file, because adding it next to the agent would store the key in the agent
+        JSch keyFile = new JSch();
+        try {
+            useIdentityFile(keyFile, privateKey);
+        } catch (AuthenticationException e) {
+            fireSessionDebug("Using only the agent, the private key is not usable: " + e.getMessage());
+            return agent;
+        }
+        return new AgentAndKeyFileRepository(
+                agent, keyFile.getIdentityRepository().getIdentities());
+    }
+
     /**
      * The identities held by a running SSH agent, or <code>null</code> when no agent can be reached or the
      * one reached holds none, in which case the caller falls back to a key file.
@@ -275,7 +284,7 @@ public abstract class AbstractJschWagon extends StreamWagon implements SshWagon,
      * needs JNA, which is not a dependency of this provider. Each is therefore both constructed and used
      * inside its own guard, so that a missing class is one skipped agent rather than a failure to load.
      */
-    private IdentityRepository agentIdentityRepository() {
+    IdentityRepository agentIdentityRepository() {
         IdentityRepository repository = identitiesFrom(() -> new SSHAgentConnector());
         // jsch opens the Windows agent pipe as a file, which elsewhere creates a file in the working directory
         boolean windows = System.getProperty("os.name").startsWith("Windows");
