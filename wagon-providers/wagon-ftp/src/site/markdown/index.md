@@ -30,14 +30,15 @@ This Wagon provider is deprecated and will be removed in version 4.0.0.
 
 # Maven Wagon FTP
 
-This component is an implementation of Wagon provider for FTP access. It uses [commons-net](http://jakarta.apache.org/commons/net/) as lower level layer.
+This component is an implementation of Wagon provider for FTP and FTPS access. It uses [Apache Commons Net](https://commons.apache.org/proper/commons-net/) as lower level layer.
 
-It enables Maven to use remote repositories stored in FTP servers. It doesn't allow deployment of directories.
+It enables Maven to use remote repositories stored in FTP servers and to deploy sites to them.
 
 # Features
 
 - Get files from FTP Server
-- Deploy files to FTP server
+- Deploy files and directories to FTP server
+
 # Configuration
 
 - `passiveMode` default: **true**

@@ -279,13 +279,13 @@ The two-argument `putFromStream(InputStream, String)` is deprecated: without a
 content length the HTTP providers fall back to chunked transfer encoding, which not
 every server accepts.
 
-Note that "streaming" describes the API you use, not the implementation: every
-provider in this project streams the payload internally. `StreamWagon`, the base
+Note that "streaming" describes the API you use, not the implementation: apart from the
+exception below, every provider in this project streams the payload internally. `StreamWagon`, the base
 class most providers extend, expresses a transfer as "fill in an `InputStream`" or
 "fill in an `OutputStream`" and lets `AbstractWagon` pump the bytes.
 
-`wagon-http-lightweight` is the exception worth knowing about — its own
-documentation records that it cannot download data that does not fit in memory.
+`wagon-http-lightweight` is the exception worth knowing about: it streams downloads, but
+holds an upload in memory until it is complete.
 
 ## Listening to transfers
 

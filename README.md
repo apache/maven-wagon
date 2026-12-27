@@ -14,71 +14,58 @@
  See the License for the specific language governing permissions and
  limitations under the License.
 -->
-Contributing to [Apache Maven Wagon](https://maven.apache.org/wagon/)
-======================
+# Apache Maven Wagon
 
-[![Apache License, Version 2.0, January 2004](https://img.shields.io/github/license/apache/maven.svg?label=License)][license]
-[![Maven Central](https://img.shields.io/maven-central/v/org.apache.maven.wagon/wagon.svg?label=Maven%20Central)](https://search.maven.org/artifact/org.apache.maven.wagon/wagon)
+[![Apache License, Version 2.0](https://img.shields.io/github/license/apache/maven-wagon.svg?label=License)](https://www.apache.org/licenses/LICENSE-2.0)
+[![Maven Central](https://img.shields.io/maven-central/v/org.apache.maven.wagon/wagon.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/org.apache.maven.wagon/wagon)
 [![Reproducible Builds](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/jvm-repo-rebuild/reproducible-central/master/content/org/apache/maven/wagon/wagon/badge.json)](https://github.com/jvm-repo-rebuild/reproducible-central/blob/master/content/org/apache/maven/wagon/wagon/README.md)
-[![Jenkins Status](https://img.shields.io/jenkins/s/https/ci-maven.apache.org/job/Maven/job/maven-box/job/maven-wagon/job/master.svg)][build]
-[![Jenkins tests](https://img.shields.io/jenkins/t/https/ci-maven.apache.org/job/Maven/job/maven-box/job/maven-wagon/job/master.svg)][test-results]
+[![Verify](https://github.com/apache/maven-wagon/actions/workflows/maven-verify.yml/badge.svg?branch=wagon-3.x)](https://github.com/apache/maven-wagon/actions/workflows/maven-verify.yml?query=branch%3Awagon-3.x)
 
+Maven Wagon is a transport library: one API to download files from and upload files to a remote repository, with a
+provider for each protocol. It requires Java 8.
 
-You have found a bug, or you have an idea for a cool new feature? Contributing
-code is a great way to give something back to the open source community. Before
-you dig right into the code, there are a few guidelines that we need
-contributors to follow so that we can have a chance of keeping on top of
-things.
+The [Maven Site Plugin](https://maven.apache.org/plugins/maven-site-plugin/examples/adding-deploy-protocol.html) deploys
+sites with it. Maven itself can use it for artifacts, see the
+[resolver transport guide](https://maven.apache.org/guides/mini/guide-resolver-transport.html).
 
-Getting Started
----------------
+## Documentation
 
-+ Make sure you have a [GitHub account](https://github.com/signup/free).
-+ If you're planning to implement a new feature, it makes sense to discuss your changes 
-  on the [dev list][ml-list] first. 
-  This way you can make sure you're not wasting your time on something that isn't 
-  considered to be in Apache Maven's scope.
-+ Submit a ticket for your issue, assuming one does not already exist.
-  + Clearly describe the issue, including steps to reproduce when it is a bug.
-  + Make sure you fill in the earliest version that you know has the issue.
-+ Fork the repository on GitHub.
+- [Introduction](src/site/markdown/index.md): the providers, upgrade notes and deprecated providers
+- [User guide](src/site/markdown/user-guide.md): URL schemes, authentication, proxies, timeouts
+- [HTTP configuration](src/site/markdown/http-configuration.md): headers, timeouts, authentication and system properties
+  of the HTTP provider
+- [Development and testing guide](src/site/markdown/developer-guide.md): how to write a provider and run its tests
 
-Making and Submitting Changes
---------------
+The site of the latest release is at <https://maven.apache.org/wagon/>.
 
-We accept Pull Requests via GitHub. The [developer mailing list][ml-list] is the
-main channel of communication for contributors.  
-There are some guidelines which will make applying PRs easier for us:
-+ Create a topic branch from where you want to base your work (this is usually the master branch).
-  Push your changes to a topic branch in your fork of the repository.
-+ Make commits of logical units.
-+ Respect the original code style: by using the same [codestyle][code-style],
-  patches should only highlight the actual difference, not being disturbed by any formatting issues:
-  + Only use spaces for indentation.
-  + Create minimal diffs - disable on save actions like reformat source code or organize imports. 
-    If you feel the source code should be reformatted, create a separate PR for this change.
-  + Check for unnecessary whitespace with `git diff --check` before committing.
-+ Make sure you have added the necessary tests (JUnit/IT) for your changes.
-+ Run all the tests with `mvn verify` (or `mvn verify -Dssh-tests -Dssh-embedded=true` to include SSH tests) to assure nothing else was accidentally broken.
-+ Submit a pull request to the repository in the Apache organization.
+## Branches
 
-If you plan to contribute on a regular basis, please consider filing a [contributor license agreement][cla].
+| Branch | Version | HTTP client |
+| --- | --- | --- |
+| `master` | 4.0.0 | Apache HttpClient 5 |
+| `wagon-3.x` | 3.6.x | Apache HttpClient 4.5 |
 
-Additional Resources
---------------------
+A change goes to `master` first and is then ported to `wagon-3.x` where it applies.
 
-+ [Contributing patches](https://maven.apache.org/guides/development/guide-maven-development.html#Creating_and_submitting_a_patch)
-+ [Contributor License Agreement][cla]
-+ [General GitHub documentation](https://help.github.com/)
-+ [GitHub pull request documentation](https://help.github.com/send-pull-requests/)
-+ [Apache Maven X Account](https://x.com/ASFMavenProject)
-+ [Apache Maven Bluesky Account](https://bsky.app/profile/maven.apache.org)
-+ [Apache Maven Mastodon Account](https://mastodon.social/deck/@ASFMavenProject@fosstodon.org)
+## Build
 
-[license]: https://www.apache.org/licenses/LICENSE-2.0
-[ml-list]: https://maven.apache.org/mailing-lists.html
-[code-style]: https://maven.apache.org/developers/conventions/code.html
-[cla]: https://www.apache.org/licenses/#clas
-[maven-wiki]: https://cwiki.apache.org/confluence/display/MAVEN/Index
-[test-results]: https://ci-maven.apache.org/job/Maven/job/maven-box/job/maven-wagon/job/master/lastCompletedBuild/testReport/
-[build]: https://ci-maven.apache.org/job/Maven/job/maven-box/job/maven-wagon/job/master/
+```
+mvn verify
+```
+
+The tests that need an SSH server are skipped by default. To run those that work with the embedded server, as the
+GitHub build does:
+
+```
+mvn verify -Dssh-tests -Dssh-embedded=true
+```
+
+## Contributing
+
+Report a problem or propose a change in the [GitHub issues](https://github.com/apache/maven-wagon/issues), or ask on the
+[developer mailing list](https://maven.apache.org/mailing-lists.html). Pull requests are welcome; the
+[Maven development guide](https://maven.apache.org/guides/development/guide-maven-development.html) describes the
+process. The title of a pull request becomes its line in the release notes.
+
+Releases follow the
+[Maven release procedure](https://maven.apache.org/developers/release/maven-project-release-procedure.html).

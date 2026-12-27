@@ -27,99 +27,51 @@ author:
 
 # Configuration
 
-This wagon can be configured in some ways:
+Set these elements in the `<configuration>` of the matching `<server>` in `settings.xml`:
 
-<table>
-  <tr>
-    <th>What? / Interface</th>
-    <th>Default Value</th>
-    <th>Why?</th>
-  </tr>
-  <tr>
-    <td>
-      <a href="apidocs/org/apache/maven/wagon/providers/ssh/KnownHostsProvider.html">Known Hosts Provider</a>
-    </td>
-    <td>
-      <a href="apidocs/org/apache/maven/wagon/providers/ssh/knownhost/FileKnownHostsProvider.html">FileKnownHostsProvider</a>
-      with fallback to
-      <a href="apidocs/org/apache/maven/wagon/providers/ssh/knownhost/NullKnownHostsProvider.html">NullKnownHostProvider</a>
-    </td>
-    <td>provides known hosts keys, needed to check the hosts
-      identity. This is an important thing!
-      <p>Some implementations:</p>
-      <ul>
-        <li>
-          <a href="apidocs/org/apache/maven/wagon/providers/ssh/knownhost/NullKnownHostsProvider.html">NullKnownHostProvider</a>:
-          Don't provide anything
-        </li>
-        <li>
-          <a href="apidocs/org/apache/maven/wagon/providers/ssh/knownhost/SingleKnownHostsProvider.html">SingleKnownHostProvider</a>:
-          One host key can be setuped
-        </li>
-        <li>
-          <a href="apidocs/org/apache/maven/wagon/providers/ssh/knownhost/FileKnownHostsProvider.html">FileKnownHostProvider</a>:
-          Load known hosts keys from a openssh's <code>~/.ssh/known_hosts</code>
-          like stream
-        </li>
-        <li>
-          <a href="apidocs/org/apache/maven/wagon/providers/ssh/knownhost/StreamKnownHostsProvider.html">StreamKnownHostProvider</a>:
-          Load known hosts keys from <code>~/.ssh/known_hosts</code> (you can
-          set another location)
-        </li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <a href="apidocs/org/apache/maven/wagon/providers/ssh/HostCheckingEnum.html">Host Checking</a>
-    </td>
-    <td>Ask (type safe enum)</td>
-    <td>The policy with the hosts keys:
-      <ul>
-        <li>
-          <strong>Yes:</strong>
-          Check host keys. If the incoming
-          key is not available in the Known Hosts Provider
-          fails
-        </li>
-        <li>
-          <strong>Ask:</strong>
-          If the incoming key is not
-          available in the Known Hosts Provider it ask the user
-          if the fingerprint is trusted
-        </li>
-        <li>
-          <strong>No:</strong>
-          don't check host keys at all.
-          pretty unsafe!!
-        </li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <a href="apidocs/org/apache/maven/wagon/providers/ssh/InteractiveUserInfo.html">Interactive User Info</a>
-    </td>
-    <td>
-      <a href="apidocs/org/apache/maven/wagon/providers/ssh/knownhost/ConsoleInteractiveUserInfo.html">ConsoleInteractiveUserInfo</a>
-    </td>
-    <td>If the user choose
-      <em>Ask</em>
-      as
-      <em>Host Checking</em>
-      , this
-      bean is used to interact with the user
-      <p>Some implementations:</p>
-      <ul>
-        <li>
-          <a href="apidocs/org/apache/maven/wagon/providers/ssh/knownhost/NullInteractiveUserInfo.html">NullInteractiveUserInfo</a>
-        </li>
-        <li>
-          <a href="apidocs/org/apache/maven/wagon/providers/ssh/knownhost/ConsoleInteractiveUserInfo.html">ConsoleInteractiveUserInfo</a>
-        </li>
-      </ul>
-    </td>
-  </tr>
-</table>
+| Element | Default | Meaning |
+| --- | --- | --- |
+| `strictHostKeyChecking` | `ask` | what to do with a host key that is not in the known hosts: `yes` rejects it, `ask` asks the user to confirm its fingerprint, `no` accepts it, which is unsafe |
+| `preferredAuthentications` | set by JSch | comma-separated authentication methods in the order to try them, for example `publickey,password` |
 
-**TODO** Autogenerate some of this information with a xdoclet2 plugin?
+```xml
+<server>
+  <id>ssh.server.id</id>
+  <username>deploy</username>
+  <privateKey>/home/deploy/.ssh/id_ed25519</privateKey>
+  <configuration>
+    <strictHostKeyChecking>yes</strictHostKeyChecking>
+  </configuration>
+</server>
+```
+
+With `ask`, an `InteractiveUserInfo` component puts the question to the user. The default, `ConsoleInteractiveUserInfo`,
+asks on the console. A non-interactive build uses `NullInteractiveUserInfo`, which answers no, so an unknown host is
+rejected. A program that embeds Wagon can choose another one with `setInteractiveUserInfo`.
+
+# Private keys
+
+A key file named in `<privateKey>`, with its `<passphrase>`, is the only key the provider offers. Without one, it tries
+these in order:
+
+1. The keys held by an SSH agent.
+1. The key file `id_ed25519`, `id_ecdsa` or `id_rsa` in `~/.ssh`. On a Java runtime without Ed25519, `id_ed25519` comes
+   last.
+
+A server limits the number of login attempts. If the agent holds several other keys, the server can disconnect before the
+key file is tried; name the key in `<privateKey>` then.
+
+A key file is only used when the `<server>` has no `<password>`.
+
+# Known hosts
+
+A `KnownHostsProvider` component supplies the known host keys. These are available:
+
+| Name | Class | Source of the keys |
+| --- | --- | --- |
+| `file` (default) | `FileKnownHostsProvider` | `~/.ssh/known_hosts`; the key of a newly accepted host is added to the file |
+| `single` | `SingleKnownHostProvider` | one RSA key given in code |
+| `null` | `NullKnownHostProvider` | none |
+
+A program that embeds Wagon can choose another one with `setKnownHostsProvider`, for example a
+`StreamKnownHostsProvider`, which reads the keys from an `InputStream`.

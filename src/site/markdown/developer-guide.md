@@ -388,22 +388,26 @@ mvn verify
 
 Some suites are gated:
 
-**SSH.** `wagon-ssh` and `wagon-ssh-external` both define a `no-ssh-tests` profile
-that activates when the `ssh-tests` property is *absent* and excludes the tests that
-need a real SSH server (`SftpWagonTest`, `SshCommandExecutorTest`,
-`KnownHostsProviderTest`, `ScpWagon*Test`, and in `wagon-ssh` also `Embedded*Test`).
-So by default those tests do not run. Pass `-Dssh-tests` to run them — you need an
-SSH server on localhost that accepts the account named by the `test.user` system
-property, which the profiles set to `olamy`, so override it:
+**SSH.** By default, `wagon-ssh` skips the tests that need an SSH server: `SftpWagonTest`,
+`ScpWagonTest`, `ScpWagonWithSshPrivateKeySearchTest`, `SshCommandExecutorTest`,
+`KnownHostsProviderTest` and `Embedded*Test`. `wagon-ssh-external` skips `Scp*Test`,
+`SshCommandExecutorTest` and `EmbeddedScp*WagonWithKeyTest`.
+
+To add the `Embedded*Test` classes of `wagon-ssh`, which start an Apache MINA SSHD server
+themselves, set both properties, as the GitHub build does:
 
 ```
-mvn verify -pl wagon-providers/wagon-ssh -Dssh-tests -Dtest.user=$USER
+mvn verify -Dssh-tests -Dssh-embedded=true
 ```
 
-A `ssh-embedded` profile (activated by `-Dssh-embedded=true`) runs against the
-embedded Apache MINA SSHD server from `wagon-ssh-common-test` — it excludes the same
-tests minus `Embedded*Test`. On Windows a `windauze` profile applies the same
-exclusions as `no-ssh-tests`.
+To run every SSH test, set `ssh-tests` alone. You need an SSH server on localhost that
+accepts the account named by the `test.user` system property:
+
+```
+mvn verify -pl wagon-providers/wagon-ssh -am -Dssh-tests -Dtest.user=$USER
+```
+
+On Windows, `wagon-ssh` always skips the same tests as the default build.
 
 `wagon-ssh-common-test` is where the embedded-server support lives:
 `SshServerEmbedded`, `AbstractEmbeddedScpWagonTest`,
@@ -414,14 +418,15 @@ exclusions as `no-ssh-tests`.
 **HTTP.** No profile is needed. The tests and the TCK start their own Jetty on an
 ephemeral port.
 
-There is no `run-its` profile in this repository, despite what `README.md` says.
+There is no `run-its` profile in this repository.
 
 ## Building the site
 
 ```
-mvn site
+mvn -DskipTests verify site
 ```
 
+Without `verify` in the same run, Maven cannot find the snapshots of the other modules.
 The site is aggregated from the root `src/site` plus each module's own `src/site`.
 Pages live in `src/site/markdown/`; register new ones in `src/site/site.xml`.
 
@@ -432,4 +437,6 @@ Formatting comes from the Apache Maven parent POM, which configures Spotless wit
 compiles, so you do not need to format by hand. Follow the rest of the
 [Maven code style](https://maven.apache.org/developers/conventions/code.html):
 spaces only for indentation, and no drive-by reformatting of code you did not
-otherwise touch. See `README.md` for the contribution process.
+otherwise touch. The
+[Maven development guide](https://maven.apache.org/guides/development/guide-maven-development.html)
+describes the contribution process.
