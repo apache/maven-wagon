@@ -65,6 +65,12 @@ mvn verify -Dssh-tests -Dssh-embedded=true
 
 ## Contributing
 
+For a bug report, name the Wagon version and provider, the protocol and the transfer that failed.
+Include the steps to reproduce it and the expected and actual results. Omit credentials.
+
+See [AGENTS.md](AGENTS.md) for provider compatibility checks and an example of running selected
+tests and confirming that they ran.
+
 Report a problem or propose a change in the [GitHub issues](https://github.com/apache/maven-wagon/issues), or ask on the
 [developer mailing list](https://maven.apache.org/mailing-lists.html). Pull requests are welcome; the
 [Maven development guide](https://maven.apache.org/guides/development/guide-maven-development.html) describes the
