@@ -32,7 +32,9 @@ This Wagon provider is deprecated and will be removed in version 4.0.0.
 
 This component is an implementation of Wagon provider for SCP and SFTP access.
 
-It enables Maven to deploy artifacts and sites to SSH servers. It uses [JSch - Java Secure Channel](http://www.jcraft.com/jsch/) as lower level layer.
+It enables Maven to deploy artifacts and sites to SSH servers. It uses the maintained
+[JSch fork](https://github.com/mwiede/jsch) as lower level layer. See [Configuration](./configuration.html) for host key
+checking and private keys.
 
 Getting files from SSH servers is not fully tested.
 

@@ -40,6 +40,8 @@ Wagon defines a [unified API](./wagon-provider-api/), and it currently has the f
 
 - [SSH/SCP](./wagon-providers/wagon-ssh/)
 
+- [SSH external](./wagon-providers/wagon-ssh-external/)
+
 - [WebDAV](./wagon-providers/wagon-webdav-jackrabbit/)
 
 - [SCM](./wagon-providers/wagon-scm/) (deprecated)
@@ -60,10 +62,10 @@ Wagon defines a [unified API](./wagon-provider-api/), and it currently has the f
           <area shape="rect" coords="159,317,226,349" alt="wagon-ssh" href="./wagon-providers/wagon-ssh/" />
           <area shape="rect" coords="159,359,226,391" alt="wagon-scm" href="./wagon-providers/wagon-scm/" />
           <area shape="rect" coords="0,61,315,397"    alt="wagon-providers" href="./wagon-providers/" />
-          <area shape="rect" coords="339,150,528,183" alt="HttpComponents" href="http://hc.apache.org/" />
-          <area shape="rect" coords="340,193,455,225" alt="Jackrabbit" href="http://jackrabbit.apache.org/" />
-          <area shape="rect" coords="340,234,480,266" alt="Commons Net" href="http://commons.apache.org/net/" />
-          <area shape="rect" coords="340,318,405,350" alt="jsch" href="http://www.jcraft.com/jsch/" />
+          <area shape="rect" coords="339,150,528,183" alt="HttpComponents" href="https://hc.apache.org/" />
+          <area shape="rect" coords="340,193,455,225" alt="Jackrabbit" href="https://jackrabbit.apache.org/" />
+          <area shape="rect" coords="340,234,480,266" alt="Commons Net" href="https://commons.apache.org/proper/commons-net/" />
+          <area shape="rect" coords="340,318,405,350" alt="jsch" href="https://github.com/mwiede/jsch" />
           <area shape="rect" coords="340,358,493,391" alt="maven-scm-api" href="/scm/maven-scm-api/" />
         </map> 
 
@@ -78,13 +80,29 @@ Wagon 4.0.0-M1 requires Java 8. The following changes can affect an existing set
   `META-INF/sisu`. Maven is not affected. `plexus-container-default`, and a Sisu container with classpath scanning
   switched off, no longer find them.
 - **Test support classes.** `WagonTestCase` and the classes built on it use JUnit 5 and no longer extend
-  `PlexusTestCase`; `customizeContext()`, `runTest()` and `verifyMock()` are gone. Tests of an external provider
-  written against 3.5.3 need to be adapted.
+  `PlexusTestCase`; `customizeContext()`, `runTest()`, `verifyMock()` and `testSkipped` are gone. `HttpWagonTests`
+  no longer has `getConfigurator()`, `getPortPropertyValue()`, `getRepo()` and `getTmpfiles()`. `ScpCommand` and
+  `ScpCommandFactory` are gone from `wagon-ssh-common-test`. Tests of an external provider written against 3.5.3 need to
+  be adapted.
+- **Custom providers.** Downloads to a stream no longer pass through the deprecated `getTransfer` method with an `int`
+  size limit. A provider which overrides it needs to override the one with a `long` limit.
+- **FTP** transfers fail when the server reports an error at the end or never confirms the transfer. They were reported
+  as successful before.
 - **FTPS** protects the data connection by default, see `dataChannelProtection` in the
   [FTP provider](./wagon-providers/wagon-ftp/).
 - **SSH** uses the `com.github.mwiede:jsch` fork. It has the same packages as `com.jcraft:jsch`, so keep only one of
   them on a class path. Pageant needs JNA, which is no longer a dependency.
+- **SSH authentication** uses only the key named in `settings.xml` if there is one. Otherwise it tries the keys of the
+  SSH agent and then a default key file, which is `id_ed25519`, `id_ecdsa` or `id_rsa`, with `id_ed25519` last on a Java
+  runtime without Ed25519. `id_dsa` is no longer looked for.
+- **Old SSH servers.** `ssh-rsa` host keys and signatures, SHA-1 key exchange and CBC ciphers are off by default, so a
+  server that supports nothing newer fails with `Algorithm negotiation fail` or `Auth fail`. Name the algorithms it
+  needs in a system property, for example `-Djsch.server_host_key=ssh-rsa`, `-Djsch.client_pubkey=ssh-rsa`,
+  `-Djsch.kex=diffie-hellman-group14-sha1` or `-Djsch.cipher=aes128-cbc`. The value replaces the default list.
+- **WebDAV.** `wagon-webdav-jackrabbit` no longer depends on `jackrabbit-webdav`, and its jar no longer contains classes
+  in `org.apache.jackrabbit` packages. A project which used the library through this provider needs to declare it.
 - **HTTP headers** configured for a repository are not sent to another origin on a redirect.
+  `-Dmaven.wagon.http.originScopedHeaders=false` restores the previous behavior.
 
 # Deprecation Notice
 

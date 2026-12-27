@@ -139,13 +139,7 @@ hint `scp`, `ScpExternalCommandExecutor` under hint `scpexe`. Failures are repor
 
 ## Registering a provider
 
-A provider is a Plexus component with role `org.apache.maven.wagon.Wagon` and a
-role hint equal to the URL scheme it handles. There are two ways to declare it, and
-both are in use in this repository.
-
-### Annotation (most providers)
-
-Annotate the class with JSR-330 `@Named`, using the role hint as the name:
+A provider is a JSR-330 component: annotate the class with `@Named`, using the URL scheme it handles as the name.
 
 ```java
 @Named("file")
@@ -189,32 +183,16 @@ private volatile KnownHostsProvider knownHostsProvider;
 The same mechanism registers the non-`Wagon` components in `wagon-ssh-common` —
 `KnownHostsProvider` under hints `file`, `single` and `null`, and `InteractiveUserInfo`.
 
-### Hand-written descriptor
+### One class, several schemes
 
-When one implementation class serves several hints, it is simpler to write
-`src/main/resources/META-INF/plexus/components.xml` yourself. `wagon-http` does this
-to bind `HttpWagon` to both `http` and `https`:
+A class carries one name. For each further scheme, add an empty subclass with its own name, as `wagon-http` does:
 
-```xml
-<component-set>
-  <components>
-    <component>
-      <role>org.apache.maven.wagon.Wagon</role>
-      <role-hint>http</role-hint>
-      <implementation>org.apache.maven.wagon.providers.http.HttpWagon</implementation>
-      <instantiation-strategy>per-lookup</instantiation-strategy>
-    </component>
-    <component>
-      <role>org.apache.maven.wagon.Wagon</role>
-      <role-hint>https</role-hint>
-      <implementation>org.apache.maven.wagon.providers.http.HttpWagon</implementation>
-      <instantiation-strategy>per-lookup</instantiation-strategy>
-    </component>
-  </components>
-</component-set>
+```java
+@Named("https")
+public class HttpsWagon extends HttpWagon {}
 ```
 
-`wagon-webdav-jackrabbit` does the same for `dav`, `davs`, `dav+http` and `dav+https`.
+`wagon-webdav-jackrabbit` does the same for `davs`, `dav+http` and `dav+https`.
 
 ### Configurable properties
 
@@ -266,12 +244,12 @@ Hooks worth knowing:
 | `getAuthInfo()` | credentials to connect with; defaults to an empty `AuthenticationInfo` |
 | `getPermissions()` | `RepositoryPermissions` for the test repository |
 | `getWagon()` | override to configure the instance under test |
-| `customizeContext()` | add values to the Plexus context |
 | `supportsGetIfNewer()` | return `false` to skip the conditional-download tests |
 | `getExpectedLastModifiedOnGet(Repository, Resource)` | what the provider should report as last-modified |
 | `getExpectedContentLengthOnGet(int)` | what it should report as content length |
 | `assertOnTransferProgress()` | return `false` if progress event counts cannot be asserted |
-| `testSkipped` | set in `setUp` to make `runTest()` skip the test entirely |
+
+To skip tests, use a JUnit assumption, for example in `setupWagonTestingFixtures()`.
 
 What you inherit: a file round trip (`testWagon`), the three `getIfNewer` cases,
 `putDirectory` in four shapes (including a deep destination, an existing directory,
@@ -449,22 +427,26 @@ mvn verify
 
 Some suites are gated:
 
-**SSH.** `wagon-ssh` and `wagon-ssh-external` both define a `no-ssh-tests` profile
-that activates when the `ssh-tests` property is *absent* and excludes the tests that
-need a real SSH server (`SftpWagonTest`, `SshCommandExecutorTest`,
-`KnownHostsProviderTest`, `ScpWagon*Test`, and in `wagon-ssh` also `Embedded*Test`).
-So by default those tests do not run. Pass `-Dssh-tests` to run them — you need an
-SSH server on localhost that accepts the account named by the `test.user` system
-property, which the profiles set to `olamy`, so override it:
+**SSH.** By default, `wagon-ssh` skips the tests that need an SSH server: `SftpWagonTest`,
+`ScpWagonTest`, `ScpWagonWithSshPrivateKeySearchTest`, `SshCommandExecutorTest`,
+`KnownHostsProviderTest` and `Embedded*Test`. `wagon-ssh-external` skips `Scp*Test`,
+`SshCommandExecutorTest` and `EmbeddedScp*WagonWithKeyTest`.
+
+To add the `Embedded*Test` classes of `wagon-ssh`, which start an Apache MINA SSHD server
+themselves, set both properties, as the GitHub build does:
 
 ```
-mvn verify -pl wagon-providers/wagon-ssh -Dssh-tests -Dtest.user=$USER
+mvn verify -Dssh-tests -Dssh-embedded=true
 ```
 
-A `ssh-embedded` profile (activated by `-Dssh-embedded=true`) runs against the
-embedded Apache MINA SSHD server from `wagon-ssh-common-test` — it excludes the same
-tests minus `Embedded*Test`. On Windows a `windauze` profile applies the same
-exclusions as `no-ssh-tests`.
+To run every SSH test, set `ssh-tests` alone. You need an SSH server on localhost that
+accepts the account named by the `test.user` system property:
+
+```
+mvn verify -pl wagon-providers/wagon-ssh -am -Dssh-tests -Dtest.user=$USER
+```
+
+On Windows, `wagon-ssh` always skips the same tests as the default build.
 
 `wagon-ssh-common-test` is where the embedded-server support lives:
 `SshServerEmbedded`, `AbstractEmbeddedScpWagonTest`,
@@ -475,14 +457,15 @@ exclusions as `no-ssh-tests`.
 **HTTP.** No profile is needed. The tests and the TCK start their own Jetty on an
 ephemeral port.
 
-There is no `run-its` profile in this repository, despite what `README.md` says.
+There is no `run-its` profile in this repository.
 
 ## Building the site
 
 ```
-mvn site
+mvn -DskipTests verify site
 ```
 
+Without `verify` in the same run, Maven cannot find the snapshots of the other modules.
 The site is aggregated from the root `src/site` plus each module's own `src/site`.
 Pages live in `src/site/markdown/`; register new ones in `src/site/site.xml`.
 
@@ -493,4 +476,6 @@ Formatting comes from the Apache Maven parent POM, which configures Spotless wit
 compiles, so you do not need to format by hand. Follow the rest of the
 [Maven code style](https://maven.apache.org/developers/conventions/code.html):
 spaces only for indentation, and no drive-by reformatting of code you did not
-otherwise touch. See `README.md` for the contribution process.
+otherwise touch. The
+[Maven development guide](https://maven.apache.org/guides/development/guide-maven-development.html)
+describes the contribution process.

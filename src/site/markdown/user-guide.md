@@ -100,32 +100,19 @@ that provider for repositories and for `distributionManagement`:
 
 ### Programmatically
 
-Providers are Plexus components with role `org.apache.maven.wagon.Wagon` — the
-constant `Wagon.ROLE` — and role hint equal to the URL scheme. None is a singleton, so
-every lookup gives you a fresh instance; a Wagon is not safe to share between
-concurrent sessions.
+Providers are JSR-330 components, looked up with the role `org.apache.maven.wagon.Wagon`, the constant
+`Wagon.ROLE`, and a role hint equal to the URL scheme. Every lookup gives you a new instance; a Wagon is not safe to
+share between concurrent sessions.
 
-Since 4.0.0 the providers are JSR-330 `@Named` beans, indexed into
-`META-INF/sisu/javax.inject.Named`, so the container has to be told to read that index:
+With `org.eclipse.sisu.plexus`, `org.eclipse.sisu.inject` and their dependencies on the class path, turn index
+scanning on. A `DefaultPlexusContainer` with default settings does not find the providers.
 
 ```java
 ContainerConfiguration config = new DefaultContainerConfiguration();
 config.setClassPathScanning(PlexusConstants.SCANNING_INDEX);
-
 PlexusContainer container = new DefaultPlexusContainer(config);
 Wagon wagon = (Wagon) container.lookup(Wagon.ROLE, "http");
 ```
-
-Maven itself already configures its container this way, so builds are unaffected.
-
-A container built with `new DefaultPlexusContainer()` has classpath scanning off and
-reads only `META-INF/plexus/components.xml`. That still finds `wagon-http` and
-`wagon-webdav-jackrabbit`, which keep hand-written descriptors because they map one
-class onto several hints, but no other provider — a partial failure that is easy to
-misread. If a lookup that used to work now fails, this is why.
-
-Put the provider artifact on the classpath and, with index scanning on, its components
-are picked up automatically.
 
 ## The lifecycle
 
@@ -292,13 +279,13 @@ The two-argument `putFromStream(InputStream, String)` is deprecated: without a
 content length the HTTP providers fall back to chunked transfer encoding, which not
 every server accepts.
 
-Note that "streaming" describes the API you use, not the implementation: every
-provider in this project streams the payload internally. `StreamWagon`, the base
+Note that "streaming" describes the API you use, not the implementation: apart from the
+exception below, every provider in this project streams the payload internally. `StreamWagon`, the base
 class most providers extend, expresses a transfer as "fill in an `InputStream`" or
 "fill in an `OutputStream`" and lets `AbstractWagon` pump the bytes.
 
-`wagon-http-lightweight` is the exception worth knowing about — its own
-documentation records that it cannot download data that does not fit in memory.
+`wagon-http-lightweight` is the exception worth knowing about: it streams downloads, but
+holds an upload in memory until it is complete.
 
 ## Listening to transfers
 

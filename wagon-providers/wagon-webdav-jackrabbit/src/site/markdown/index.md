@@ -30,7 +30,7 @@ This Wagon provider is deprecated and will be removed in version 4.0.0. Its feat
 
 # Maven Wagon WebDAV
 
-This component is an implementation of Wagon provider for WebDAV server access. You will need to use at least Java 1.6 if you want to use this Wagon provider.
+This component is an implementation of Wagon provider for WebDAV server access.
 
 It enables Maven to deploy artifacts and files to WebDAV enabled servers. Getting files from WebDAV servers is not fully tested.
 
