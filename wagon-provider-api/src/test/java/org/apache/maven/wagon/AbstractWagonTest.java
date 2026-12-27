@@ -19,10 +19,12 @@
 package org.apache.maven.wagon;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
 
 import org.apache.maven.wagon.authentication.AuthenticationException;
 import org.apache.maven.wagon.authentication.AuthenticationInfo;
@@ -39,6 +41,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -382,6 +385,26 @@ class AbstractWagonTest {
         assertThrows(TransferFailedException.class, () -> failingWagon.get(artifact, file.toFile()));
 
         assertFalse(Files.exists(file));
+    }
+
+    @Test
+    void transferStopsAtTheLimit() throws Exception {
+        byte[] content = new byte[10000];
+        for (int i = 0; i < content.length; i++) {
+            content[i] = (byte) i;
+        }
+
+        // around half of the 4 KiB buffer, the whole buffer and the size of the content
+        for (long maxSize : new long[] {0, 1, 2047, 2048, 4095, 4096, 4097, 9999, 10000, 10001, Long.MAX_VALUE}) {
+            int expected = (int) Math.min(content.length, maxSize);
+            ByteArrayInputStream input = new ByteArrayInputStream(content);
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+            new TestWagon().transfer(new Resource("fake"), input, output, TransferEvent.REQUEST_GET, maxSize);
+
+            assertArrayEquals(Arrays.copyOf(content, expected), output.toByteArray(), "limit " + maxSize);
+            assertEquals(content.length - expected, input.available(), "unread bytes at limit " + maxSize);
+        }
     }
 
     @Test
