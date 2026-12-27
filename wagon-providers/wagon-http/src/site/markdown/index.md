@@ -49,12 +49,12 @@ Other features can be configured through system properties:
 Since version 3.2, the retry handler can be configured with system properties:
 
 - `maven.wagon.http.retryHandler.class` supports this set of values:
-    - `default` will use an instance of [`DefaultHttpRequestRetryHandler`](https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/impl/classic/DefaultHttpRequestRetryHandler.html) respecting `requestSentEnabled`, `count` and `nonRetryableClasses`.
-    - `standard` will use an instance of [`StandardHttpRequestRetryHandler`](https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/impl/classic/StandardHttpRequestRetryHandler.html) respecting `requestSentEnabled` and `count`.
+    - `default` will use a [`DefaultHttpRequestRetryStrategy`](https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/impl/DefaultHttpRequestRetryStrategy.html) respecting `requestSentEnabled`, `count` and `nonRetryableClasses`.
+    - `standard` will use a [`DefaultHttpRequestRetryStrategy`](https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/impl/DefaultHttpRequestRetryStrategy.html) respecting `count`. This is the default value.
     - Any fully qualified name of a [`HttpRequestRetryStrategy`](https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/HttpRequestRetryStrategy.html) implementation will be instantiated with its default constructor.<dl><dt>Attention</dt><dd>This will not work with the shaded version bundled with Maven.</dd></dl>
-- `maven.wagon.http.retryHandler.requestSentEnabled` = `requestSentEnabled` for `default` or `standard` implementations.
+- `maven.wagon.http.retryHandler.requestSentEnabled` = `true`/`false` (`false` by default), also retry requests which are not idempotent (only the `default` implementation).
 - `maven.wagon.http.retryHandler.count` = number of retries for `default` or `standard` implementations.
-- `maven.wagon.http.retryHandler.nonRetryableClasses` = a comma-separated list of fully qualified class names bypassing the retries (only the `default` implementation). If not set, the default value from [`DefaultHttpRequestRetryHandler`](https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/impl/classic/DefaultHttpRequestRetryHandler.html) will be used.
+- `maven.wagon.http.retryHandler.nonRetryableClasses` = a comma-separated list of fully qualified class names bypassing the retries (only the `default` implementation). If not set, no exception class is excluded.
 
 The `maven.wagon.http.serviceUnavailableRetryStrategy.*` properties supported before the move to Apache HttpComponents 5 have no effect any more; a warning is logged when one is set.
 
