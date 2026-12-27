@@ -256,6 +256,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     protected ServerConnector addConnector(Server server) {
         ServerConnector serverConnector =
                 new ServerConnector(server, new HttpConnectionFactory(new HttpConfiguration()));
+        serverConnector.setHost("localhost");
         server.addConnector(serverConnector);
         return serverConnector;
     }
@@ -1156,6 +1157,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         Server proxyServer = new Server();
         ServerConnector serverConnector =
                 new ServerConnector(proxyServer, new HttpConnectionFactory(new HttpConfiguration()));
+        serverConnector.setHost("localhost");
         proxyServer.addConnector(serverConnector);
         proxyServer.setHandler(handler);
 
@@ -1207,6 +1209,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         Server proxyServer = new Server();
         ServerConnector serverConnector =
                 new ServerConnector(proxyServer, new HttpConnectionFactory(new HttpConfiguration()));
+        serverConnector.setHost("localhost");
         proxyServer.addConnector(serverConnector);
 
         proxyServer.setHandler(handler);

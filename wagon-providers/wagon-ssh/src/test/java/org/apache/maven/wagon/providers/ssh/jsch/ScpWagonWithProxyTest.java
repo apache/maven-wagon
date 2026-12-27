@@ -83,6 +83,7 @@ public class ScpWagonWithProxyTest implements PlexusTestConfiguration {
 
         Server server = new Server();
         ServerConnector connector = new ServerConnector(server, new HttpConnectionFactory(new HttpConfiguration()));
+        connector.setHost("localhost");
         server.addConnector(connector);
         server.setHandler(handler);
         server.start();
