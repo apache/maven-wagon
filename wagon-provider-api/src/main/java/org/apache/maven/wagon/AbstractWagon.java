@@ -494,6 +494,10 @@ public abstract class AbstractWagon implements Wagon {
 
         long remaining = maxSize;
         while (remaining > 0L) {
+            // what follows the first maxSize bytes is not part of the resource and has to stay in the input
+            int position = ((Buffer) buffer).position();
+            ((Buffer) buffer).limit(position + (int) min(buffer.capacity() - position, remaining));
+
             int read = in.read(buffer);
 
             if (read == -1) {
@@ -508,16 +512,17 @@ public abstract class AbstractWagon implements Wagon {
                 break;
             }
 
+            remaining -= read;
+
             // Prevent minichunking/fragmentation: when less than half the buffer is utilized,
             // read some more bytes before writing and firing progress.
-            if (((Buffer) buffer).position() < halfBufferCapacity) {
+            if (remaining > 0L && ((Buffer) buffer).position() < halfBufferCapacity) {
                 continue;
             }
 
             ((Buffer) buffer).flip();
             fireTransferProgress(transferEvent, buffer.array(), ((Buffer) buffer).limit());
             output.write(buffer.array(), 0, ((Buffer) buffer).limit());
-            remaining -= ((Buffer) buffer).limit();
             ((Buffer) buffer).clear();
         }
         output.flush();
