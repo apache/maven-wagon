@@ -66,8 +66,10 @@ certainly want to extend it (directly or via `StreamWagon`). It gives you:
   long maxSize)` copies bytes and fires `TRANSFER_PROGRESS` as it goes. The buffer
   size comes from `getBufferCapacityForTransfer(long)`, which aims for roughly 100
   progress notifications per resource, clamped between `DEFAULT_BUFFER_SIZE` (4 KiB)
-  and `MAXIMUM_BUFFER_SIZE` (512 KiB). Data is only written once the buffer is at
-  least half full, to avoid fragmenting the stream into tiny chunks.
+  and `MAXIMUM_BUFFER_SIZE` (512 KiB). Wagon normally waits until the buffer
+  is at least half full before writing. At end of input or when the transfer reaches
+  `maxSize`, it writes any remaining buffered bytes. Bytes beyond the limit stay in the
+  input stream.
 - **`getTransfer(...)` / `putTransfer(...)`**, which wrap the pump with the right
   events, create the destination's parent directories, and delete a partially written
   destination file if the transfer fails.

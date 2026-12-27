@@ -26,48 +26,26 @@ author:
 
 # Maven Wagon
 
-Maven Wagon is a transport abstraction that is used in Maven's artifact and repository handling code.
+<a id="Wagon_dependencies"></a>
 
-Wagon defines a [unified API](./wagon-provider-api/), and it currently has the following providers:
+Maven Wagon provides a [common API](./wagon-provider-api/) for downloading and uploading files.
+Choose a provider for the protocol your repository uses.
 
-- [File](./wagon-providers/wagon-file/)
+| Provider | URL schemes | Implementation |
+| --- | --- | --- |
+| [File](./wagon-providers/wagon-file/) | `file` | Local file system |
+| [HTTP](./wagon-providers/wagon-http/) | `http`, `https` | Apache HttpClient 4.5 ([configuration](./http-configuration.html)) |
+| [HTTP lightweight](./wagon-providers/wagon-http-lightweight/) | `http`, `https` | JDK `HttpURLConnection` |
+| [WebDAV](./wagon-providers/wagon-webdav-jackrabbit/) | `dav`, `davs`, `dav+http`, `dav+https` | Apache HttpClient 4.5 |
+| [FTP](./wagon-providers/wagon-ftp/) | `ftp`, `ftps`, `ftph` | Apache Commons Net |
+| [SSH](./wagon-providers/wagon-ssh/) | `scp`, `sftp` | JSch |
+| [SSH external](./wagon-providers/wagon-ssh-external/) | `scpexe` | External SSH and SCP commands |
+| [SCM](./wagon-providers/wagon-scm/) (deprecated) | `scm` | Maven SCM |
 
-- [HTTP](./wagon-providers/wagon-http/)
-
-- [HTTP lightweight](./wagon-providers/wagon-http-lightweight/)
-
-- [FTP](./wagon-providers/wagon-ftp/)
-
-- [SSH/SCP](./wagon-providers/wagon-ssh/)
-
-- [SSH external](./wagon-providers/wagon-ssh-external/)
-
-- [WebDAV](./wagon-providers/wagon-webdav-jackrabbit/)
-
-- [SCM](./wagon-providers/wagon-scm/) (deprecated)
-
-<img src="images/wagon-deps.png" width="529" height="398" border="0" usemap="#Wagon_dependencies" alt="Wagon Dependencies"/>
-<map name="Wagon_dependencies" id="Wagon_dependencies">
-          <area shape="rect" coords="94,0,221,32"     alt="wagon-provider-api" href="./wagon-provider-api/" />
-          <area shape="rect" coords="330,0,459,32"    alt="wagon-provider-test" href="./wagon-provider-test/" />
-          <area shape="rect" coords="329,37,425,70"   alt="wagon-tck-http" href="./wagon-tcks/wagon-tck-http/" />
-          <area shape="rect" coords="159,68,226,100"  alt="wagon-file" href="./wagon-providers/wagon-file/" />
-          <area shape="rect" coords="13,133,138,164"  alt="wagon-http-shared" href="./wagon-providers/wagon-http-shared/" />
-          <area shape="rect" coords="159,110,304,141" alt="wagon-http-lightweight" href="./wagon-providers/wagon-http-lightweight/" />
-          <area shape="rect" coords="159,151,226,183" alt="wagon-http" href="./wagon-providers/wagon-http/" />
-          <area shape="rect" coords="159,193,257,225" alt="wagon-webdav-jackrabbit" href="./wagon-providers/wagon-webdav-jackrabbit/" />
-          <area shape="rect" coords="159,234,226,266" alt="wagon-ftp" href="./wagon-providers/wagon-ftp/" />
-          <area shape="rect" coords="12,298,134,330"  alt="wagon-ssh-common" href="./wagon-providers/wagon-ssh-common/" />
-          <area shape="rect" coords="159,276,282,308" alt="wagon-ssh-external" href="./wagon-providers/wagon-ssh-external/" />
-          <area shape="rect" coords="159,317,226,349" alt="wagon-ssh" href="./wagon-providers/wagon-ssh/" />
-          <area shape="rect" coords="159,359,226,391" alt="wagon-scm" href="./wagon-providers/wagon-scm/" />
-          <area shape="rect" coords="0,61,315,397"    alt="wagon-providers" href="./wagon-providers/" />
-          <area shape="rect" coords="339,150,528,183" alt="HttpComponents" href="https://hc.apache.org/" />
-          <area shape="rect" coords="340,193,455,225" alt="Jackrabbit" href="https://jackrabbit.apache.org/" />
-          <area shape="rect" coords="340,234,480,266" alt="Commons Net" href="https://commons.apache.org/proper/commons-net/" />
-          <area shape="rect" coords="340,318,405,350" alt="jsch" href="https://github.com/mwiede/jsch" />
-          <area shape="rect" coords="340,358,493,391" alt="maven-scm-api" href="/scm/maven-scm-api/" />
-        </map> 
+The [user guide](./user-guide.html) compares the operations each provider supports.
+The HTTP and WebDAV providers share `wagon-http-shared`. Both SSH providers use `wagon-ssh-common`.
+The development guide explains how to use the [provider tests](./developer-guide.html#Testing_with_wagon-provider-test)
+and the [HTTP test suite](./developer-guide.html#The_HTTP_TCK).
 
 # Upgrade from 3.5.3 to 3.6.0
 
@@ -111,6 +89,17 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
   `-Djsch.kex=diffie-hellman-group14-sha1` or `-Djsch.cipher=aes128-cbc`. The value replaces the default list.
 - **SCM** uses Maven SCM 2. Do not keep `maven-scm-api` 1.x next to `wagon-scm`, see the
   [SCM provider](./wagon-providers/wagon-scm/).
+
+## Transfer fixes since 3.5.3
+
+- An empty download creates a zero-byte file or truncates the previous contents. The file provider
+  also does this for empty uploads.
+- `StreamWagon.getToStream` can download more than 2 GiB. Providers that set a byte limit on
+  `AbstractWagon.transfer` can read the remaining bytes from the input after the transfer.
+- After an HTTP 429 retry succeeds, the HTTP provider returns the new response body for a download
+  or reports a single completion event for an upload.
+- [WebDAV](./wagon-providers/wagon-webdav-jackrabbit/) listings preserve literal plus signs and
+  include children listed before their parent, even when a reverse proxy changes the path.
 
 # Deprecation Notice
 
