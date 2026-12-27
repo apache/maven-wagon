@@ -25,10 +25,9 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.SocketTimeoutException;
-import java.util.Random;
 
 import org.apache.maven.wagon.Wagon;
 import org.apache.maven.wagon.authentication.AuthenticationException;
@@ -110,76 +109,43 @@ public class ScpWagonWithProxyTest implements PlexusTestConfiguration {
     public void testSocksProxy() throws Exception {
         handled = false;
 
-        int port = (Math.abs(new Random().nextInt()) % 2048) + 1024;
+        try (ServerSocket serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            Thread t = new Thread(new SocksServer(serverSocket));
+            t.setDaemon(true);
+            t.start();
 
-        SocksServer s = new SocksServer(port);
-        Thread t = new Thread(s);
-        t.setDaemon(true);
-        t.start();
+            ProxyInfo proxyInfo = new ProxyInfo();
+            proxyInfo.setHost("localhost");
+            proxyInfo.setPort(serverSocket.getLocalPort());
+            proxyInfo.setType("socks_5");
+            proxyInfo.setNonProxyHosts(null);
 
-        ProxyInfo proxyInfo = new ProxyInfo();
-        proxyInfo.setHost("localhost");
-        proxyInfo.setPort(port);
-        proxyInfo.setType("socks_5");
-        proxyInfo.setNonProxyHosts(null);
-
-        try {
-            wagon.connect(new Repository("id", "scp://localhost/tmp"), proxyInfo);
-            fail();
-        } catch (AuthenticationException e) {
-            assertTrue(handled);
-        } finally {
-            wagon.disconnect();
-            t.interrupt();
+            try {
+                wagon.connect(new Repository("id", "scp://localhost/tmp"), proxyInfo);
+                fail();
+            } catch (AuthenticationException e) {
+                assertTrue(handled);
+            } finally {
+                wagon.disconnect();
+                t.interrupt();
+            }
         }
     }
 
     private final class SocksServer implements Runnable {
 
-        private final int port;
+        private final ServerSocket serverSocket;
 
-        private String userAgent;
-
-        private SocksServer(int port) {
-            this.port = port;
+        private SocksServer(ServerSocket serverSocket) {
+            this.serverSocket = serverSocket;
         }
 
         public void run() {
-            ServerSocket ssock = null;
-            try {
-                try {
-                    ssock = new ServerSocket(port);
-                    ssock.setSoTimeout(2000);
+            while (!Thread.currentThread().isInterrupted()) {
+                try (Socket socket = serverSocket.accept()) {
+                    handled = true;
                 } catch (IOException e) {
-                    return;
-                }
-
-                while (!Thread.currentThread().isInterrupted()) {
-                    Socket sock = null;
-                    try {
-                        try {
-                            sock = ssock.accept();
-                        } catch (SocketTimeoutException e) {
-                            continue;
-                        }
-
-                        handled = true;
-                    } catch (IOException e) {
-                    } finally {
-                        if (sock != null) {
-                            try {
-                                sock.close();
-                            } catch (IOException e) {
-                            }
-                        }
-                    }
-                }
-            } finally {
-                if (ssock != null) {
-                    try {
-                        ssock.close();
-                    } catch (IOException e) {
-                    }
+                    // the test interrupts this thread before it closes the server socket
                 }
             }
         }
