@@ -275,17 +275,14 @@ try (OutputStream out = Files.newOutputStream(target)) {
 
 For uploads, prefer
 `putFromStream(InputStream, String destination, long contentLength, long lastModified)`.
-The two-argument `putFromStream(InputStream, String)` is deprecated: without a
-content length the HTTP providers fall back to chunked transfer encoding, which not
-every server accepts.
+The two-argument `putFromStream(InputStream, String)` is deprecated. Supplying the length
+lets `wagon-http` send a `Content-Length` header. An upload of unknown length may require
+chunked transfer encoding, which some servers reject.
 
-Note that "streaming" describes the API you use, not the implementation: apart from the
-exception below, every provider in this project streams the payload internally. `StreamWagon`, the base
-class most providers extend, expresses a transfer as "fill in an `InputStream`" or
-"fill in an `OutputStream`" and lets `AbstractWagon` pump the bytes.
-
-`wagon-http-lightweight` is the exception worth knowing about: it streams downloads, but
-holds an upload in memory until it is complete.
+`StreamingWagon` lets callers supply a stream without creating a temporary file.
+[HTTP lightweight](./wagon-providers/wagon-http-lightweight/) streams downloads but buffers
+the entire upload in memory, even when you supply the length. It knows the size by the time
+it sends the request. Use `wagon-http` for uploads that may exceed the available heap.
 
 ## Listening to transfers
 
@@ -314,10 +311,10 @@ Three implementations ship in the API module:
   go past. The no-arg constructor uses MD5; the other takes any algorithm name the
   JDK's `MessageDigest` accepts. Read the result with `getActualChecksum()`.
 
-`transferProgress` is called synchronously on the transfer thread, once per buffer.
-A slow listener slows the transfer down. The buffer size is chosen from the resource
-content length so that a transfer produces roughly 100 progress events, between 4 KiB
-and 512 KiB per event; a resource of unknown length uses 4 KiB.
+Wagon calls `transferProgress` on the transfer thread, so a slow listener slows the transfer.
+Use the byte count passed to the listener. The last event can cover just one byte.
+`AbstractWagon` selects a buffer capacity between 4 KiB and 512 KiB based on the content
+length and uses 4 KiB when the length is unknown.
 
 ## Errors
 
