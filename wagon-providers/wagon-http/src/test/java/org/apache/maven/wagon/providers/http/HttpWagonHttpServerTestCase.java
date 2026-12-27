@@ -19,6 +19,7 @@
 package org.apache.maven.wagon.providers.http;
 
 import java.lang.reflect.Method;
+import java.net.InetSocketAddress;
 
 import org.apache.maven.wagon.Wagon;
 import org.eclipse.jetty.server.Server;
@@ -43,7 +44,7 @@ public abstract class HttpWagonHttpServerTestCase {
     @BeforeEach
     protected void startTestServer(TestInfo testInfo) throws Exception {
         testName = testInfo.getTestMethod().map(Method::getName).orElseGet(testInfo::getDisplayName);
-        server = new Server(0);
+        server = new Server(new InetSocketAddress("localhost", 0));
 
         context = new ServletContextHandler(ServletContextHandler.SESSIONS);
         server.setHandler(context);

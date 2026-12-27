@@ -46,6 +46,7 @@ public class WebDavsWagonTest extends WebDavWagonTest {
         sslContextFactory.setTrustStorePassword("wagonhttp");
 
         ServerConnector serverConnector = new ServerConnector(server, sslContextFactory);
+        serverConnector.setHost("localhost");
         server.addConnector(serverConnector);
         return serverConnector;
     }
