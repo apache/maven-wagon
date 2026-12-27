@@ -18,6 +18,8 @@
  */
 package org.apache.maven.wagon.providers.http;
 
+import javax.net.ssl.SSLException;
+
 import java.io.File;
 import java.io.InterruptedIOException;
 import java.net.InetAddress;
@@ -153,8 +155,9 @@ public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
                     Duration.ofSeconds(30),
                     () -> assertThrows(TransferFailedException.class, () -> wagon.resourceExists("/foobar")));
 
-            // a timeout, not a refused connection
-            assertInstanceOf(InterruptedIOException.class, thrown.getCause());
+            // a timeout, not a refused connection; JDK 8 before 8u512 wraps the timeout in an SSLException
+            Throwable cause = thrown.getCause();
+            assertInstanceOf(InterruptedIOException.class, cause instanceof SSLException ? cause.getCause() : cause);
 
             wagon.disconnect();
         } finally {
