@@ -781,7 +781,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                     case SC_TOO_MANY_REQUESTS:
                         EntityUtils.consumeQuietly(response.getEntity());
                         put(backoff(wait, url), resource, source, httpEntity, url);
-                        break;
+                        return;
                     // add more entries here
                     default:
                         EntityUtils.consumeQuietly(response.getEntity());
@@ -1129,7 +1129,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                 case SC_TOO_MANY_REQUESTS:
                     EntityUtils.consumeQuietly(response.getEntity());
                     fillInputData(backoff(wait, url), inputData);
-                    break;
+                    return;
 
                 // add more entries here
                 default:
