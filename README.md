@@ -49,6 +49,9 @@ A change goes to `master` first and is then ported to `wagon-3.x` where it appli
 
 ## Build
 
+Wagon runs on Java 8 or later. For a local build, use JDK 17 and install the Subversion
+command-line client (`svn`) for the SCM tests. The GitHub build excludes JDK 25.
+
 ```
 mvn verify
 ```
