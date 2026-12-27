@@ -19,7 +19,10 @@
 package org.apache.maven.wagon.providers.http;
 
 import java.io.File;
-import java.util.Random;
+import java.io.InterruptedIOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.time.Duration;
 
 import org.apache.maven.wagon.FileTestUtils;
 import org.apache.maven.wagon.TransferFailedException;
@@ -32,8 +35,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * User: jdumay Date: 24/01/2008 Time: 17:17:34
@@ -132,35 +137,25 @@ public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
 
     @Test
     public void testConnectionTimeout() throws Exception {
-        Exception thrown = null;
-
-        try {
+        // the system accepts the connection, but nothing answers the TLS handshake, which the connection timeout covers
+        try (ServerSocket silentServer = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))) {
             HttpWagon wagon = (HttpWagon) getWagon();
             wagon.setHttpConfiguration(
                     new HttpConfiguration().setAll(new HttpMethodConfiguration().setConnectionTimeout(500)));
 
-            Repository testRepository = new Repository();
-            Random random = new Random();
-            testRepository.setUrl("http://localhost:" + random.nextInt(2048));
+            wagon.connect(new Repository("test", "https://127.0.0.1:" + silentServer.getLocalPort()));
 
-            wagon.connect(testRepository);
+            // well below the default connection timeout of 60 seconds
+            TransferFailedException thrown = assertTimeoutPreemptively(
+                    Duration.ofSeconds(30),
+                    () -> assertThrows(TransferFailedException.class, () -> wagon.resourceExists("/foobar")));
 
-            long start = System.currentTimeMillis();
-            wagon.resourceExists("/foobar");
-            long end = System.currentTimeMillis();
+            // a timeout, not a refused connection
+            assertInstanceOf(InterruptedIOException.class, thrown.getCause());
 
             wagon.disconnect();
-
-            // validate we have a default time out 60000
-            assertTrue((end - start) >= 500 && (end - start) < 1000);
-
-        } catch (Exception e) {
-            thrown = e;
         } finally {
             stopServer();
         }
-
-        assertNotNull(thrown);
-        assertEquals(TransferFailedException.class, thrown.getClass());
     }
 }
