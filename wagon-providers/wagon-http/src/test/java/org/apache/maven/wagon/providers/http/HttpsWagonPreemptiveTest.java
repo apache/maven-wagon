@@ -41,6 +41,7 @@ public class HttpsWagonPreemptiveTest extends HttpWagonTest {
         sslContextFactory.setTrustStorePath(getTestPath("src/test/resources/ssl/keystore"));
         sslContextFactory.setTrustStorePassword("wagonhttp");
         ServerConnector serverConnector = new ServerConnector(server, sslContextFactory);
+        serverConnector.setHost("localhost");
         server.addConnector(serverConnector);
         return serverConnector;
     }

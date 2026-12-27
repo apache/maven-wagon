@@ -92,6 +92,7 @@ public class ServerFixture {
             sslContextFactory.setKeyStorePassword(SERVER_SSL_KEYSTORE_PASSWORD);
             sslContextFactory.setKeyManagerPassword(SERVER_SSL_KEYSTORE_PASSWORD);
             serverConnector = new ServerConnector(server, sslContextFactory);
+            serverConnector.setHost("localhost");
             server.addConnector(serverConnector);
         } else {
             serverConnector = new ServerConnector(server);

@@ -40,6 +40,7 @@ public class LightweightHttpsWagonTest extends LightweightHttpWagonTest {
         sslContextFactory.setTrustStorePassword("wagonhttp");
 
         ServerConnector serverConnector = new ServerConnector(server, sslContextFactory);
+        serverConnector.setHost("localhost");
         server.addConnector(serverConnector);
         return serverConnector;
     }
