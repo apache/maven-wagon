@@ -30,14 +30,31 @@ This Wagon provider is deprecated and will be removed in version 4.0.0.
 
 # Maven Wagon HTTP lightweight
 
-This component is an implementation of Wagon provider for HTTP access. It uses standard JDK classes as lower level layer.
+This provider uses the JDK's `HttpURLConnection` to download and upload files over HTTP and HTTPS.
 
-It enables Maven to use remote repositories stored in HTTP servers.
+## Use outside Maven
 
-# Features
+Add `org.apache.maven.wagon:wagon-http-lightweight` to your project. You can construct
+the provider directly without a container or a call to `setAuthenticator`.
+The following method downloads a file relative to the repository URL.
 
-- Get files from HTTP/HTTPS Server
-- Put files to HTTP/HTTPS Server
+```java
+import java.nio.file.Path;
+import org.apache.maven.wagon.providers.http.LightweightHttpWagon;
+import org.apache.maven.wagon.repository.Repository;
+
+class Download {
+    static void download(String baseUrl, String resource, Path destination) throws Exception {
+        LightweightHttpWagon wagon = new LightweightHttpWagon();
+        wagon.connect(new Repository("repository", baseUrl));
+        try {
+            wagon.get(resource, destination.toFile());
+        } finally {
+            wagon.disconnect();
+        }
+    }
+}
+```
 
 # Known Limitation
 

@@ -30,13 +30,28 @@ This Wagon provider is deprecated and will be removed in version 4.0.0. Its feat
 
 # Maven Wagon WebDAV
 
-This component is an implementation of Wagon provider for WebDAV server access.
+Use `wagon-webdav-jackrabbit` to publish a site or transfer files over WebDAV.
+The artifact keeps its historical name and uses Apache HttpClient 5.
 
-It enables Maven to deploy artifacts and files to WebDAV enabled servers. Getting files from WebDAV servers is not fully tested.
+## Repository URLs
 
-## Features
+Use `davs://example.org/sites/project/` or `dav+https://example.org/sites/project/` for HTTPS.
+The corresponding HTTP schemes are `dav` and `dav+http`. Wagon also accepts the older
+`dav:https://` and `dav:http://` prefixes.
 
-- Deploy files and directories to WebDAV enabled servers
+## Uploads and directory listings
+
+Before uploading a file, Wagon uses `MKCOL` to create missing parent directories.
+If a parent is missing, Wagon walks back up the path and creates the directories
+from the top down. It stops on HTTP 401, 407 or 503.
+
+`getFileList` uses `PROPFIND` to list the immediate children of a collection.
+Directory names end in `/`. A literal `+` in a name stays a plus sign.
+
 ## System Properties
 
-Using `-Dwagon.webdav.continueOnFailure=true` will continue deploying other files even if one fail.
+By default, a failed file transfer stops `putDirectory`. Set
+`-Dwagon.webdav.continueOnFailure=true` before creating the provider to log a warning
+and skip a file when `put(File, String)` throws `TransferFailedException`.
+This setting also applies to individual file uploads. It does not suppress
+`AuthorizationException` or `ResourceDoesNotExistException`.
