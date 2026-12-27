@@ -78,6 +78,7 @@ public class FtpWagonTest extends StreamingWagonTestCase {
 
             // set the port of the listener
             factory.setPort(0);
+            factory.setServerAddress("localhost");
 
             // replace the default listener
             Listener defaultListener = factory.createListener();
