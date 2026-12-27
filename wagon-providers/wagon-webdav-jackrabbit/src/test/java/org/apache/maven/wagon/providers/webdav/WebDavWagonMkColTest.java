@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.NoSuchElementException;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -81,15 +83,38 @@ class WebDavWagonMkColTest {
         assertEquals(5, wagon.requested.size());
     }
 
-    @Test
-    void reportsARefusalWhereItHappensRatherThanWalkingPastIt() {
-        // 403 is not "the parent is missing", so it must stop at once instead of walking to the root
-        ScriptedWagon wagon = new ScriptedWagon(403);
+    @ParameterizedTest
+    @ValueSource(ints = {403, 404, 500})
+    void createsMissingParentsWhenTheServerDoesNotAnswer409(int missingParent) throws IOException {
+        ScriptedWagon wagon = new ScriptedWagon(missingParent, missingParent, 201, 201, 201);
+
+        wagon.mkColPath(BASE, "/a/b/c/");
+
+        assertEquals(
+                Arrays.asList(BASE + "/a/b/c/", BASE + "/a/b/", BASE + "/a/", BASE + "/a/b/", BASE + "/a/b/c/"),
+                wagon.requested);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 407, 503})
+    void stopsWhenTheAnswerSaysNothingAboutTheParent(int status) {
+        ScriptedWagon wagon = new ScriptedWagon(status);
 
         IOException e = assertThrows(IOException.class, () -> wagon.mkColPath(BASE, "/a/b/c/"));
 
-        assertEquals(1, wagon.requested.size(), "walked past a refusal instead of reporting it");
-        assertTrue(e.getMessage().contains(BASE + "/a/b/c/"), e.getMessage());
+        assertEquals(1, wagon.requested.size());
+        assertTrue(e.getMessage().contains(String.valueOf(status)), e.getMessage());
+    }
+
+    @Test
+    void reportsTheFirstRefusalWhenNoAncestorIsFound() {
+        // the refusal closest to the requested path explains more than the one at the root
+        ScriptedWagon wagon = new ScriptedWagon(409, 403, 403, 500);
+
+        IOException e = assertThrows(IOException.class, () -> wagon.mkColPath(BASE, "/a/b/c/"));
+
+        assertEquals(4, wagon.requested.size());
+        assertTrue(e.getMessage().contains(BASE + "/a/b/;"), e.getMessage());
         assertTrue(e.getMessage().contains("403"), e.getMessage());
     }
 
