@@ -46,9 +46,9 @@ import static org.apache.maven.wagon.providers.webdav.DavMethods.XML_COLLECTION;
  * The {@code 207 Multi-Status} body of a PROPFIND response, reduced to what this Wagon needs: the
  * href of each response, in document order, and whether that response describes a collection.
  * <p>
- * Responses keep their document order because {@code getFileList} skips the first one, taking it to
- * be the requested collection itself. RFC 4918 does not order responses; that a server lists the
- * request URI first is an observed behaviour, and the assumption predates this class.
+ * Responses keep their document order because {@code getFileList} takes the first one to be the
+ * requested collection itself when none has its path. RFC 4918 does not order responses; that a
+ * server lists the request URI first is an observed behaviour.
  *
  * @since 4.0.0
  */

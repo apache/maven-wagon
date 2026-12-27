@@ -22,7 +22,9 @@ import javax.inject.Named;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
 import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -252,20 +254,18 @@ public class WebDavWagon extends AbstractHttpClientWagon {
                 closeableHttpResponse = execute(method);
                 List<MultiStatus.Response> responses = readMultiStatus(closeableHttpResponse);
                 if (responses != null) {
+                    int requested = indexOfRequested(url, responses);
                     ArrayList<String> dirs = new ArrayList<>();
                     for (int i = 0; i < responses.size(); i++) {
-                        String entryUrl = responses.get(i).getHref();
-                        String fileName = PathUtils.filename(URLDecoder.decode(entryUrl));
-                        if (entryUrl.endsWith("/")) {
-                            if (i == 0) {
-                                // by design jackrabbit WebDAV sticks parent directory as the first entry
-                                // so we need to ignore this entry
-                                // http://www.webdav.org/specs/rfc4918.html#rfc.section.9.1
-                                continue;
-                            }
+                        if (i == requested) {
+                            continue;
+                        }
 
+                        String entryUrl = decode(responses.get(i).getHref());
+                        String fileName = PathUtils.filename(entryUrl);
+                        if (entryUrl.endsWith("/")) {
                             // extract "dir/" part of "path.to.dir/"
-                            fileName = PathUtils.filename(PathUtils.dirname(URLDecoder.decode(entryUrl))) + "/";
+                            fileName = PathUtils.filename(PathUtils.dirname(entryUrl)) + "/";
                         }
 
                         if (!(fileName == null || fileName.isEmpty())) {
@@ -303,6 +303,37 @@ public class WebDavWagon extends AbstractHttpClientWagon {
         // FIXME WAGON-580; actually the exception is wrong here; we need an IllegalStateException here
         throw new ResourceDoesNotExistException(
                 "Destination path exists but is not a " + "WebDAV collection (directory): " + url);
+    }
+
+    /**
+     * Finds the requested collection among the responses, which list it together with its members in any order.
+     *
+     * @return the index, or {@code -1} if the collection is not listed
+     */
+    private static int indexOfRequested(String url, List<MultiStatus.Response> responses) throws IOException {
+        String path = withoutTrailingSlash(URI.create(url).normalize().getPath());
+        List<String> listed = new ArrayList<>();
+        for (MultiStatus.Response response : responses) {
+            String href = response.getHref().replaceFirst("^[A-Za-z][A-Za-z0-9+.-]*://[^/]*", "");
+            listed.add(withoutTrailingSlash(decode(href)));
+        }
+        // an entry below another one is a member, even if it has the requested path
+        if (listed.contains(path) && listed.stream().noneMatch(other -> path.startsWith(other + "/"))) {
+            return listed.indexOf(path);
+        }
+        // a proxy maps paths; servers usually list the requested collection first
+        return !responses.isEmpty() && responses.get(0).getHref().endsWith("/") ? 0 : -1;
+    }
+
+    private static String withoutTrailingSlash(String path) {
+        return path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+    }
+
+    /**
+     * Decodes a URI path, in which a plus sign is an ordinary character and not an encoded space.
+     */
+    private static String decode(String path) throws IOException {
+        return URLDecoder.decode(path.replace("+", "%2B"), StandardCharsets.UTF_8.name());
     }
 
     /**
