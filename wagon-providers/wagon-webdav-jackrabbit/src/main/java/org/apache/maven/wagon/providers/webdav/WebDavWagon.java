@@ -27,6 +27,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
 
@@ -321,7 +322,15 @@ public class WebDavWagon extends AbstractHttpClientWagon {
         if (listed.contains(path) && listed.stream().noneMatch(other -> path.startsWith(other + "/"))) {
             return listed.indexOf(path);
         }
-        // a proxy maps paths; servers usually list the requested collection first
+        // A proxy can expose a different path. The collection is the shortest path and contains every member.
+        if (listed.size() > 1) {
+            String parent =
+                    listed.stream().min(Comparator.comparingInt(String::length)).get();
+            if (listed.stream().allMatch(entry -> entry.equals(parent) || entry.startsWith(parent + "/"))) {
+                return listed.indexOf(parent);
+            }
+            return -1;
+        }
         return !responses.isEmpty() && responses.get(0).getHref().endsWith("/") ? 0 : -1;
     }
 
