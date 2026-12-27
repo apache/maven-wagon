@@ -88,8 +88,15 @@ public class LightweightHttpWagon extends StreamWagon {
 
     private Properties httpHeaders;
 
+    /**
+     * For use without a container. Shared like the singleton a container injects, because the JVM has only one default
+     * authenticator: with one per wagon, a thread that connects would take away the credentials of the others.
+     */
+    private static final LightweightHttpWagonAuthenticator DEFAULT_AUTHENTICATOR =
+            new LightweightHttpWagonAuthenticator();
+
     @Inject
-    private volatile LightweightHttpWagonAuthenticator authenticator;
+    private volatile LightweightHttpWagonAuthenticator authenticator = DEFAULT_AUTHENTICATOR;
 
     /**
      * Builds a complete URL string from the repository URL and the relative path of the resource passed.
