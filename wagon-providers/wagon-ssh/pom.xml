@@ -127,7 +127,8 @@ under the License.
                 <exclude>**/SftpWagonTest.*</exclude>
                 <exclude>**/SshCommandExecutorTest.*</exclude>
                 <exclude>**/KnownHostsProviderTest.*</exclude>
-                <exclude>**/ScpWagon*Test.*</exclude>
+                <exclude>**/ScpWagonTest.*</exclude>
+                <exclude>**/ScpWagonWithSshPrivateKeySearchTest.*</exclude>
                 <exclude>**/Embedded*Test.*</exclude>
               </excludes>
               <systemPropertyVariables>
@@ -157,7 +158,8 @@ under the License.
                 <exclude>**/SftpWagonTest.*</exclude>
                 <exclude>**/SshCommandExecutorTest.*</exclude>
                 <exclude>**/KnownHostsProviderTest.*</exclude>
-                <exclude>**/ScpWagon*Test.*</exclude>
+                <exclude>**/ScpWagonTest.*</exclude>
+                <exclude>**/ScpWagonWithSshPrivateKeySearchTest.*</exclude>
                 <exclude>**/Embedded*Test.*</exclude>
               </excludes>
               <systemPropertyVariables>
@@ -193,7 +195,8 @@ under the License.
                 <exclude>**/SftpWagonTest.*</exclude>
                 <exclude>**/SshCommandExecutorTest.*</exclude>
                 <exclude>**/KnownHostsProviderTest.*</exclude>
-                <exclude>**/ScpWagon*Test.*</exclude>
+                <exclude>**/ScpWagonTest.*</exclude>
+                <exclude>**/ScpWagonWithSshPrivateKeySearchTest.*</exclude>
               </excludes>
               <systemPropertyVariables>
                 <java.io.tmpdir>${project.build.directory}</java.io.tmpdir>
