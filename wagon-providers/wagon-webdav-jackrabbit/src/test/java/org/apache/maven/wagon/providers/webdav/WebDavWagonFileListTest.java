@@ -100,9 +100,13 @@ class WebDavWagonFileListTest {
     }
 
     @Test
-    void omitsTheFirstDirectoryWhenTheServerUsesAnotherPath() throws Exception {
+    void omitsTheRequestedDirectoryWhenTheServerUsesAnotherPath() throws Exception {
         // a reverse proxy can publish /internal/dir/ as /repo/dir/ without rewriting the response
         assertEquals(singletonList("sub/"), list("dir", "/internal/dir/", "/internal/dir/sub/"));
+        assertEquals(singletonList("sub/"), list("dir", "/internal/dir/sub/", "/internal/dir/"));
+        assertEquals(
+                Arrays.asList("file", "sub/"),
+                list("dir", "/internal/dir/file", "/internal/dir/", "/internal/dir/sub/"));
     }
 
     @Test
