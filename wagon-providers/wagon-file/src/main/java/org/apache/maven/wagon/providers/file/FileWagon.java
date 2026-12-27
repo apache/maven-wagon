@@ -21,7 +21,6 @@ package org.apache.maven.wagon.providers.file;
 import javax.inject.Named;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -47,6 +46,7 @@ import org.apache.maven.wagon.ResourceDoesNotExistException;
 import org.apache.maven.wagon.StreamWagon;
 import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.authorization.AuthorizationException;
+import org.apache.maven.wagon.events.TransferEvent;
 import org.apache.maven.wagon.resource.Resource;
 
 /**
@@ -94,9 +94,20 @@ public class FileWagon extends StreamWagon {
 
         createParentDirectories(file);
 
-        OutputStream outputStream = new BufferedOutputStream(new LazyFileOutputStream(file));
+        outputData.setOutputStream(new LazyFileOutputStream(file));
+    }
 
-        outputData.setOutputStream(outputStream);
+    @Override
+    protected void finishPutTransfer(Resource resource, InputStream input, OutputStream output)
+            throws TransferFailedException, AuthorizationException, ResourceDoesNotExistException {
+        try {
+            // the stream creates the file with the first write, which an empty source never gets to
+            output.write(new byte[0]);
+        } catch (IOException e) {
+            fireTransferError(resource, e, TransferEvent.REQUEST_PUT);
+
+            throw new TransferFailedException("Could not create file for: " + resource.getName(), e);
+        }
     }
 
     protected void openConnectionInternal() throws ConnectionException {
