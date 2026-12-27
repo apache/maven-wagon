@@ -18,6 +18,7 @@
  */
 package org.apache.maven.wagon;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,6 +49,7 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyInt;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -337,6 +339,49 @@ class AbstractWagonTest {
         verify(transferListener).transferStarted(any(TransferEvent.class));
         verify(transferListener).debug(anyString());
         verify(transferListener).transferError(any(TransferEvent.class));
+    }
+
+    @Test
+    void emptyDownloadCreatesTheFileBeforeCompletion(@TempDir Path temp) throws Exception {
+        assertEmptyDownload(temp.resolve("file"));
+    }
+
+    @Test
+    void emptyDownloadReplacesOldContent(@TempDir Path temp) throws Exception {
+        assertEmptyDownload(Files.write(temp.resolve("file"), new byte[] {1, 2, 3}));
+    }
+
+    private void assertEmptyDownload(Path file) throws Exception {
+        WagonMock emptyWagon = new WagonMock() {
+            @Override
+            public void fillInputData(InputData inputData) {
+                inputData.setInputStream(new ByteArrayInputStream(new byte[0]));
+            }
+        };
+        doAnswer(invocation -> {
+                    assertEquals(0, Files.size(file));
+                    return null;
+                })
+                .when(transferListener)
+                .transferCompleted(any(TransferEvent.class));
+        emptyWagon.addTransferListener(transferListener);
+        emptyWagon.connect(new Repository("fake", "http://fake"));
+
+        emptyWagon.get(artifact, file.toFile());
+
+        verify(transferListener).transferCompleted(any(TransferEvent.class));
+        assertEquals(0, Files.size(file));
+    }
+
+    @Test
+    void failedDownloadCreatesNoFile(@TempDir Path temp) throws Exception {
+        WagonMock failingWagon = new WagonMock(true);
+        failingWagon.connect(new Repository("fake", "http://fake"));
+        Path file = temp.resolve("file");
+
+        assertThrows(TransferFailedException.class, () -> failingWagon.get(artifact, file.toFile()));
+
+        assertFalse(Files.exists(file));
     }
 
     @Test

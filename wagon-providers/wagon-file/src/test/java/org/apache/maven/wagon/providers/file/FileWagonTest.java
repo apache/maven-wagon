@@ -18,8 +18,10 @@
  */
 package org.apache.maven.wagon.providers.file;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.FileSystemLoopException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -90,6 +93,41 @@ public class FileWagonTest extends StreamingWagonTestCase {
         assertFalse(wagon.resourceExists("pom.xml/"));
 
         wagon.disconnect();
+    }
+
+    @Test
+    public void emptyUploadCreatesOrReplacesTheFile(@TempDir Path temp) throws Exception {
+        Path source = Files.createFile(temp.resolve("source"));
+        Path target = Files.createDirectory(temp.resolve("target"));
+        Files.write(target.resolve("old"), new byte[] {1, 2, 3});
+        FileWagon wagon = new FileWagon();
+        wagon.connect(new Repository("file", target.toUri().toASCIIString()));
+
+        wagon.put(source.toFile(), "new");
+        wagon.put(source.toFile(), "old");
+        wagon.putFromStream(new ByteArrayInputStream(new byte[0]), "stream");
+        wagon.disconnect();
+
+        assertEquals(0, Files.size(target.resolve("new")));
+        assertEquals(0, Files.size(target.resolve("old")));
+        assertEquals(0, Files.size(target.resolve("stream")));
+    }
+
+    @Test
+    public void failedUploadCreatesNoFile(@TempDir Path temp) throws Exception {
+        InputStream failing = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("read failed");
+            }
+        };
+        FileWagon wagon = new FileWagon();
+        wagon.connect(new Repository("file", temp.toUri().toASCIIString()));
+
+        assertThrows(TransferFailedException.class, () -> wagon.putFromStream(failing, "file"));
+        wagon.disconnect();
+
+        assertFalse(Files.exists(temp.resolve("file")));
     }
 
     @Test

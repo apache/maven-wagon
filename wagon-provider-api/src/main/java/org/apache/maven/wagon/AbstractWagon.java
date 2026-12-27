@@ -286,6 +286,8 @@ public abstract class AbstractWagon implements Wagon {
 
         try (OutputStream output = new LazyFileOutputStream(destination)) {
             getTransfer(resource, output, input, closeInput, maxSize);
+            // the stream creates the file with the first write, which an empty resource never gets to
+            output.write(new byte[0]);
         } catch (final IOException e) {
             if (destination.exists()) {
                 boolean deleted = destination.delete();
