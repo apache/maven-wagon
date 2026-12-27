@@ -94,6 +94,7 @@ class FtpWagonFailureReplyTest {
 
         ListenerFactory listenerFactory = new ListenerFactory();
         listenerFactory.setPort(0);
+        listenerFactory.setServerAddress("localhost");
         listener = listenerFactory.createListener();
         FtpServerFactory serverFactory = new FtpServerFactory();
         serverFactory.addListener("default", listener);

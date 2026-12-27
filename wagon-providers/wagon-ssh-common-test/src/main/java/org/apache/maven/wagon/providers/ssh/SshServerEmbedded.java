@@ -72,6 +72,7 @@ public class SshServerEmbedded {
      * @return random port used
      */
     public int start() throws IOException {
+        sshd.setHost("127.0.0.1");
         sshd.setPort(0);
 
         sshd.setPublickeyAuthenticator(this.publickeyAuthenticator);
