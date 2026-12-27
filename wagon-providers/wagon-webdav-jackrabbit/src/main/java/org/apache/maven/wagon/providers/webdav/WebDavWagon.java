@@ -132,11 +132,11 @@ public class WebDavWagon extends AbstractHttpClientWagon {
     /**
      * Creates every missing collection along {@code relpath}, one at a time.
      * <p>
-     * RFC 4918 section 9.3.1 gives MKCOL a small vocabulary, and only two of the answers mean "keep going".
-     * {@code 201 Created} is a collection we made, {@code 405 Method Not Allowed} one that was already there, and
-     * {@code 409 Conflict} says an ancestor is missing -- which is the only reason to step further back. Anything
-     * else, a {@code 403} or an authentication failure for instance, is reported where it happens rather than
-     * being mistaken for a missing parent.
+     * {@code 201 Created} is a collection we made and {@code 405 Method Not Allowed} one that was already there. RFC 4918
+     * section 9.3.1 asks for {@code 409 Conflict} when an ancestor is missing, but not every server follows it, so
+     * other refusals also lead one step back. A login that is required or a server that is unavailable is no hint at a
+     * missing ancestor and ends the walk. If no ancestor can be created or found, the first answer other than
+     * {@code 409} is reported, because that is the refusal closest to the requested path.
      *
      * @param baseUrl scheme, host and port of the repository, without a trailing slash
      * @param relpath repository-relative path with a leading and trailing slash
@@ -144,21 +144,29 @@ public class WebDavWagon extends AbstractHttpClientWagon {
     void mkColPath(String baseUrl, String relpath) throws IOException {
         PathNavigator navigator = new PathNavigator(relpath);
 
-        // step backwards while the server reports a missing ancestor, until one exists or we create one
+        // step backwards until a collection exists or we create one
         int status;
+        String refusal = null;
         do {
             String url = baseUrl + "/" + navigator.getPath();
             status = doMkCol(url);
             if (status == HttpStatus.SC_CREATED || status == HttpStatus.SC_METHOD_NOT_ALLOWED) {
                 break;
             }
-            if (status != HttpStatus.SC_CONFLICT) {
-                throw new IOException(unableToCreate(url, status));
+            if (refusal == null && status != HttpStatus.SC_CONFLICT) {
+                refusal = unableToCreate(url, status);
+            }
+            if (status == HttpStatus.SC_UNAUTHORIZED
+                    || status == HttpStatus.SC_PROXY_AUTHENTICATION_REQUIRED
+                    || status == HttpStatus.SC_SERVICE_UNAVAILABLE) {
+                // asking again at every level would repeat rejected credentials or the wait for the server
+                break;
             }
         } while (navigator.backward());
 
         if (status != HttpStatus.SC_CREATED && status != HttpStatus.SC_METHOD_NOT_ALLOWED) {
-            throw new IOException(unableToCreate(baseUrl + "/" + navigator.getPath(), status));
+            throw new IOException(
+                    refusal != null ? refusal : unableToCreate(baseUrl + "/" + navigator.getPath(), status));
         }
 
         // traverse forward creating missing directories
