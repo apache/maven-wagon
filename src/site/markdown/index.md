@@ -47,6 +47,25 @@ The HTTP and WebDAV providers share `wagon-http-shared`. Both SSH providers use 
 The development guide explains how to use the [provider tests](./developer-guide.html#Testing_with_wagon-provider-test)
 and the [HTTP test suite](./developer-guide.html#The_HTTP_TCK).
 
+## Before upgrading
+
+Check your dependencies with `mvn dependency:tree -Dincludes=org.codehaus.plexus:plexus-utils`.
+SCM uses Maven SCM API, the published test bases use Plexus Testing and the HTTP
+TCK uses Sisu Plexus. These libraries can bring in `plexus-utils` independently.
+
+For standalone use, declare `wagon-file` and try loading the provider without
+a container. The following example opens an existing local repository.
+
+```java
+org.apache.maven.wagon.Wagon wagon = new org.apache.maven.wagon.providers.file.FileWagon();
+wagon.connect(new org.apache.maven.wagon.repository.Repository("local", "file:///tmp/repo"));
+try {
+    System.out.println(wagon.resourceExists("example.jar"));
+} finally {
+    wagon.disconnect();
+}
+```
+
 # Upgrade from 3.5.3 to 3.6.0
 
 Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
