@@ -72,6 +72,12 @@ public class ShellCommand implements Command {
         this.callback = callback;
     }
 
+    /** @deprecated Use {@link #start(ChannelSession, Environment)} with the current SSHD session. */
+    @Deprecated
+    public void start(Environment env) throws IOException {
+        start(null, env);
+    }
+
     public void start(ChannelSession channel, Environment env) throws IOException {
         File tmpFile = File.createTempFile("wagon", "test-sh");
         tmpFile.deleteOnExit();
@@ -113,7 +119,13 @@ public class ShellCommand implements Command {
         }
     }
 
-    public void destroy(ChannelSession channel) throws Exception {}
+    /** @deprecated Use {@link #destroy(ChannelSession)} with the current SSHD session. */
+    @Deprecated
+    public void destroy() {}
+
+    public void destroy(ChannelSession channel) throws Exception {
+        destroy();
+    }
 
     private void deleteQuietly(File f) {
 
