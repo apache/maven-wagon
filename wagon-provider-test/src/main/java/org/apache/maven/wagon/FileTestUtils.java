@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.Writer;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
@@ -107,7 +108,8 @@ public class FileTestUtils {
     }
 
     /**
-     * Removes all files and sub-directories inside {@code directory}, leaving the directory itself in place.
+     * Removes all files and sub-directories inside {@code directory}, leaving the directory itself in place. Symbolic
+     * links inside it are removed without following them.
      */
     private static void cleanDirectory(File directory) throws IOException {
         File[] contents = directory.listFiles();
@@ -115,7 +117,7 @@ public class FileTestUtils {
             throw new IOException("Unable to list directory: " + directory);
         }
         for (File file : contents) {
-            if (file.isDirectory()) {
+            if (Files.isDirectory(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
                 cleanDirectory(file);
             }
             if (!file.delete() && file.exists()) {
