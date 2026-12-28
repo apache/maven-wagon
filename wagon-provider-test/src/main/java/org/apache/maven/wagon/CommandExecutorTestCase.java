@@ -20,14 +20,20 @@ package org.apache.maven.wagon;
 
 import javax.inject.Inject;
 
+import java.io.File;
+import java.lang.reflect.Method;
+
 import org.apache.maven.wagon.authentication.AuthenticationInfo;
 import org.apache.maven.wagon.repository.Repository;
 import org.codehaus.plexus.ContainerConfiguration;
 import org.codehaus.plexus.PlexusConstants;
 import org.codehaus.plexus.PlexusContainer;
+import org.codehaus.plexus.testing.PlexusExtension;
 import org.codehaus.plexus.testing.PlexusTest;
 import org.codehaus.plexus.testing.PlexusTestConfiguration;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -43,6 +49,93 @@ public abstract class CommandExecutorTestCase implements PlexusTestConfiguration
 
     @Inject
     private PlexusContainer container;
+
+    private String testName;
+
+    @BeforeEach
+    void captureCommandTestName(TestInfo info) {
+        testName = info.getTestMethod().map(Method::getName).orElseGet(info::getDisplayName);
+    }
+
+    /** @deprecated Use Jupiter's {@link TestInfo}. */
+    @Deprecated
+    public String getName() {
+        return testName;
+    }
+
+    /** @deprecated Use {@link PlexusExtension#getBasedir()}. */
+    @Deprecated
+    public static String getBasedir() {
+        return PlexusExtension.getBasedir();
+    }
+
+    /** @deprecated Use {@link PlexusExtension#getTestFile(String)}. */
+    @Deprecated
+    public static File getTestFile(String path) {
+        return PlexusExtension.getTestFile(path);
+    }
+
+    /** @deprecated Use {@link PlexusExtension#getTestPath(String)}. */
+    @Deprecated
+    public static String getTestPath(String path) {
+        return PlexusExtension.getTestPath(path);
+    }
+
+    /** @deprecated Jupiter supplies the name through {@link TestInfo}. */
+    @Deprecated
+    public void setName(String name) {
+        testName = name;
+    }
+
+    /** @deprecated Use {@link PlexusExtension#getTestFile(String, String)}. */
+    @Deprecated
+    public static File getTestFile(String basedir, String path) {
+        return PlexusExtension.getTestFile(basedir, path);
+    }
+
+    /** @deprecated Use {@link PlexusExtension#getTestPath(String, String)}. */
+    @Deprecated
+    public static String getTestPath(String basedir, String path) {
+        return PlexusExtension.getTestPath(basedir, path);
+    }
+
+    /** @deprecated Inject the container or the required component directly. */
+    @Deprecated
+    protected PlexusContainer getContainer() {
+        return container;
+    }
+
+    /** @deprecated Inject the required component directly. */
+    @Deprecated
+    protected <T> T lookup(Class<T> role) throws Exception {
+        return getContainer().lookup(role);
+    }
+
+    /** @deprecated Inject the required component directly. */
+    @Deprecated
+    protected <T> T lookup(Class<T> role, String hint) throws Exception {
+        return getContainer().lookup(role, hint);
+    }
+
+    /** @deprecated Use a typed lookup on the injected container. */
+    @Deprecated
+    @SuppressWarnings("unchecked")
+    protected <T> T lookup(String role) throws Exception {
+        return (T) getContainer().lookup(role);
+    }
+
+    /** @deprecated Use a typed lookup on the injected container. */
+    @Deprecated
+    @SuppressWarnings("unchecked")
+    protected <T> T lookup(String role, String hint) throws Exception {
+        return (T) getContainer().lookup(role, hint);
+    }
+
+    /** @deprecated Release the component through the injected container. */
+    @Deprecated
+    protected void release(Object component) throws Exception {
+        getContainer().release(component);
+    }
 
     @Override
     public void customizeConfiguration(ContainerConfiguration configuration) {
