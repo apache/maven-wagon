@@ -309,13 +309,12 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
             Integer.parseInt(System.getProperty("maven.wagon.httpconnectionManager.maxBackoffSeconds", "180"));
 
     protected int backoff(int wait, String url) throws InterruptedException, TransferFailedException {
-        TimeUnit.SECONDS.sleep(wait);
-        int nextWait = wait * 2;
-        if (nextWait >= getMaxBackoffWaitSeconds()) {
+        if (!HttpBackoff.canBackoff(wait, getMaxBackoffWaitSeconds(), SERVICE_UNAVAILABLE_RETRY_STRATEGY_CLASS)) {
             throw new TransferFailedException(
                     formatTransferFailedMessage(url, SC_TOO_MANY_REQUESTS, null, getProxyInfo()));
         }
-        return nextWait;
+        TimeUnit.SECONDS.sleep(wait);
+        return wait * 2;
     }
 
     @SuppressWarnings("checkstyle:linelength")
