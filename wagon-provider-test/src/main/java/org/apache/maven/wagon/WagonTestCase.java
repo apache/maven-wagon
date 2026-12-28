@@ -22,6 +22,7 @@ import javax.inject.Inject;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -115,6 +116,10 @@ public abstract class WagonTestCase implements PlexusTestConfiguration {
 
     protected String resource;
 
+    /** @deprecated Use Jupiter assumptions to skip a test. */
+    @Deprecated
+    protected boolean testSkipped;
+
     protected File artifactSourceFile;
 
     protected File artifactDestFile;
@@ -134,23 +139,100 @@ public abstract class WagonTestCase implements PlexusTestConfiguration {
     private String testName;
 
     /** Replaces TestCase.getName(), which the subclasses use to build unique file names. */
-    protected final String getName() {
+    public String getName() {
         return testName;
     }
 
     /** Was inherited from PlexusTestCase; plexus-testing keeps it on PlexusExtension. */
-    protected static File getTestFile(String path) {
+    public static File getTestFile(String path) {
         return PlexusExtension.getTestFile(path);
     }
 
     /** Was inherited from PlexusTestCase; plexus-testing keeps it on PlexusExtension. */
-    protected static String getTestPath(String path) {
+    public static String getTestPath(String path) {
         return PlexusExtension.getTestPath(path);
     }
 
     /** Was inherited from PlexusTestCase; plexus-testing keeps it on PlexusExtension. */
-    protected static String getBasedir() {
+    public static String getBasedir() {
         return PlexusExtension.getBasedir();
+    }
+
+    /** @deprecated Jupiter supplies the name through {@link TestInfo}. */
+    @Deprecated
+    public void setName(String name) {
+        testName = name;
+    }
+
+    /** @deprecated Use {@link PlexusExtension#getTestFile(String, String)}. */
+    @Deprecated
+    public static File getTestFile(String basedir, String path) {
+        return PlexusExtension.getTestFile(basedir, path);
+    }
+
+    /** @deprecated Use {@link PlexusExtension#getTestPath(String, String)}. */
+    @Deprecated
+    public static String getTestPath(String basedir, String path) {
+        return PlexusExtension.getTestPath(basedir, path);
+    }
+
+    /** @deprecated Inject the container or the required component directly. */
+    @Deprecated
+    protected PlexusContainer getContainer() {
+        return container;
+    }
+
+    /** @deprecated Inject the required component directly. */
+    @Deprecated
+    protected <T> T lookup(Class<T> role) throws Exception {
+        return getContainer().lookup(role);
+    }
+
+    /** @deprecated Inject the required component directly. */
+    @Deprecated
+    protected <T> T lookup(Class<T> role, String hint) throws Exception {
+        return getContainer().lookup(role, hint);
+    }
+
+    /** @deprecated Use a typed lookup on the injected container. */
+    @Deprecated
+    @SuppressWarnings("unchecked")
+    protected <T> T lookup(String role) throws Exception {
+        return (T) getContainer().lookup(role);
+    }
+
+    /** @deprecated Use a typed lookup on the injected container. */
+    @Deprecated
+    @SuppressWarnings("unchecked")
+    protected <T> T lookup(String role, String hint) throws Exception {
+        return (T) getContainer().lookup(role, hint);
+    }
+
+    /** @deprecated Release the component through the injected container. */
+    @Deprecated
+    protected void release(Object component) throws Exception {
+        getContainer().release(component);
+    }
+
+    /** @deprecated Configure the injected container directly. */
+    @Deprecated
+    protected void customizeContext() throws Exception {
+        getContainer().getContext().put("test.repository", localRepositoryPath);
+    }
+
+    /**
+     * Invokes a named test for callers of the old JUnit 3 hook. Jupiter runs its own tests directly.
+     * @deprecated Use Jupiter's test lifecycle.
+     */
+    @Deprecated
+    protected void runTest() throws Throwable {
+        if (!testSkipped) {
+            try {
+                getClass().getMethod(getName()).invoke(this);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }
     }
 
     /**
@@ -370,7 +452,7 @@ public abstract class WagonTestCase implements PlexusTestConfiguration {
     protected void assertGetIfNewerTest(ProgressAnswer progressAnswer, boolean expectedResult, int expectedSize)
             throws IOException {
         if (expectedResult) {
-            assertEquals(expectedSize, progressAnswer.getSize());
+            verifyMock(progressAnswer, expectedSize);
 
             assertNotNull(checksumObserver.getActualChecksum(), "check checksum is not null");
 
@@ -858,7 +940,7 @@ public abstract class WagonTestCase implements PlexusTestConfiguration {
 
         disconnectWagon(wagon);
 
-        assertEquals(content.length(), progressAnswer.getSize());
+        verifyMock(progressAnswer, content.length());
     }
 
     protected ProgressAnswer replayMockForPut(String resourceName, String content, Wagon wagon) {
@@ -918,7 +1000,13 @@ public abstract class WagonTestCase implements PlexusTestConfiguration {
 
         disconnectWagon(wagon);
 
-        assertEquals(expectedSize, progressAnswer.getSize());
+        verifyMock(progressAnswer, expectedSize);
+    }
+
+    /** @deprecated Assert the number of bytes reported to the progress listener directly. */
+    @Deprecated
+    protected void verifyMock(ProgressAnswer progressAnswer, int length) {
+        assertEquals(length, progressAnswer.getSize());
     }
 
     protected void disconnectWagon(Wagon wagon) throws ConnectionException {
