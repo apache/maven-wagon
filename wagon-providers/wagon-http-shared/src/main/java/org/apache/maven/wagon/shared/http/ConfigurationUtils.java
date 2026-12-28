@@ -18,17 +18,24 @@
  */
 package org.apache.maven.wagon.shared.http;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.cookie.StandardCookieSpec;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.message.BasicHeader;
+import org.apache.hc.core5.http.protocol.HttpContext;
+import org.slf4j.LoggerFactory;
 
 /**
  * Configuration helper class
@@ -55,6 +62,9 @@ public class ConfigurationUtils {
 
     private static final String COERCE_PATTERN = "%(\\w+),(.+)";
 
+    /** The configuration is copied for every request, one warning per parameter is enough. */
+    private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
+
     public static void copyConfig(HttpMethodConfiguration config, RequestConfig.Builder builder) {
         if (config.isConnectionTimeoutSet()) {
             builder.setConnectTimeout(config.getConnectionTimeout(), TimeUnit.MILLISECONDS);
@@ -78,7 +88,9 @@ public class ConfigurationUtils {
                 if (key.equals(SO_TIMEOUT)) {
                     builder.setResponseTimeout(Integer.parseInt(value), TimeUnit.MILLISECONDS);
                 } else if (key.equals(STALE_CONNECTION_CHECK)) {
-                    // HttpClient 5 removed stale connection checking from RequestConfig.
+                    if (Boolean.parseBoolean(value)) {
+                        warnIgnored(key, "a pooled connection is checked when it was idle for two seconds");
+                    }
                 } else if (key.equals(CONNECTION_TIMEOUT)) {
                     builder.setConnectTimeout(Integer.parseInt(value), TimeUnit.MILLISECONDS);
                 } else if (key.equals(USE_EXPECT_CONTINUE)) {
@@ -90,8 +102,7 @@ public class ConfigurationUtils {
                         throw new IllegalArgumentException("Invalid default proxy: " + value, e);
                     }
                 } else if (key.equals(LOCAL_ADDRESS)) {
-                    // A local bind address is a connection-manager concern in HttpClient 5,
-                    // not a per-request setting, so this legacy parameter is ignored.
+                    // not part of RequestConfig, see copyConfig(HttpMethodConfiguration, HttpContext)
                 } else if (key.equals(PROXY_AUTH_PREF)) {
                     builder.setProxyPreferredAuthSchemes(Arrays.asList(value.split(",")));
                 } else if (key.equals(TARGET_AUTH_PREF)) {
@@ -103,19 +114,79 @@ public class ConfigurationUtils {
                 } else if (key.equals(CONN_MANAGER_TIMEOUT)) {
                     builder.setConnectionRequestTimeout(Integer.parseInt(value), TimeUnit.MILLISECONDS);
                 } else if (key.equals(COOKIE_POLICY)) {
-                    builder.setCookieSpec(value);
+                    builder.setCookieSpec(getCookieSpec(value));
                 } else if (key.equals(MAX_REDIRECTS)) {
                     builder.setMaxRedirects(Integer.parseInt(value));
                 } else if (key.equals(HANDLE_REDIRECTS)) {
                     builder.setRedirectsEnabled(Boolean.valueOf(value));
                 } else if (key.equals(REJECT_RELATIVE_REDIRECT)) {
-                    // HttpClient 5 does not expose relative-redirect control on RequestConfig.
+                    // not part of RequestConfig, see copyConfig(HttpMethodConfiguration, HttpContext)
                 } else if (key.equals(HANDLE_CONTENT_COMPRESSION)) {
                     builder.setContentCompressionEnabled(Boolean.valueOf(value));
                 } else if (key.equals(HANDLE_URI_NORMALIZATION)) {
-                    // HttpClient 5 always normalizes request URIs; no builder option exists.
+                    if (Boolean.parseBoolean(value)) {
+                        warnIgnored(key, "HttpClient 5 sends the path of a request as it is");
+                    }
                 }
             }
+        }
+    }
+
+    /**
+     * Copies the parameters which HttpClient 5 has no request configuration for. {@link WagonRoutePlanner} and
+     * {@link WagonRedirectStrategy} read them from the context.
+     */
+    static void copyConfig(HttpMethodConfiguration config, HttpContext context) {
+        Properties params = config.getParams();
+        if (params == null) {
+            return;
+        }
+        String localAddress = getParam(params, LOCAL_ADDRESS);
+        if (localAddress != null) {
+            try {
+                context.setAttribute(WagonRoutePlanner.LOCAL_ADDRESS, InetAddress.getByName(localAddress));
+            } catch (UnknownHostException e) {
+                warnIgnored(LOCAL_ADDRESS, "unknown host " + localAddress);
+            }
+        }
+        context.setAttribute(
+                WagonRedirectStrategy.REJECT_RELATIVE_REDIRECT,
+                Boolean.valueOf(getParam(params, REJECT_RELATIVE_REDIRECT)));
+        context.setAttribute(
+                WagonRedirectStrategy.KEEP_LOCATION,
+                "false".equalsIgnoreCase(getParam(params, HANDLE_URI_NORMALIZATION)));
+    }
+
+    /** Maps the names of HttpClient 4, HttpClient 5 sends no cookies if it does not know the name. */
+    private static String getCookieSpec(String name) {
+        switch (name) {
+            case "default":
+            case "best-match":
+            case "compatibility":
+            case "netscape":
+            case "standard":
+                return StandardCookieSpec.RELAXED;
+            case "standard-strict":
+                return StandardCookieSpec.STRICT;
+            case "ignoreCookies":
+                return StandardCookieSpec.IGNORE;
+            default:
+                return name;
+        }
+    }
+
+    private static String getParam(Properties params, String key) {
+        String value = params.getProperty(key);
+        if (value == null) {
+            return null;
+        }
+        Matcher matcher = Pattern.compile(COERCE_PATTERN).matcher(value);
+        return matcher.matches() ? matcher.group(2) : value;
+    }
+
+    private static void warnIgnored(String key, String reason) {
+        if (WARNED.add(key)) {
+            LoggerFactory.getLogger(ConfigurationUtils.class).warn("HTTP parameter {} is ignored: {}", key, reason);
         }
     }
 

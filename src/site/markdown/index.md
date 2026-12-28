@@ -66,15 +66,16 @@ new org.apache.hc.client5.http.impl.DefaultHttpRequestRetryStrategy(
 
 For `maven.wagon.http.retryHandler.class`, supply a class implementing
 `HttpRequestRetryStrategy` with a public no-argument constructor.
-The default setting `standard` allows three retries and can retry HTTP 503.
-Remove the ignored `maven.wagon.http.serviceUnavailableRetryStrategy` settings
-`class`, `retryInterval` and `maxRetries`. These request parameters also have
-no effect in 4.0.
+The strategy also decides which responses are retried, so it replaces a custom
+`maven.wagon.http.serviceUnavailableRetryStrategy.class` too. The strategy in the example
+retries status 429 and 503, which the 3.6 handler did not. The values `none`, `default` and
+`standard` of the property still work.
 
-- `http.connection.stalecheck`
-- `http.route.local-address`
-- `http.protocol.reject-relative-redirect`
-- `http.protocol.handle-uri-normalization`
+Wagon 3.6 replaced `//` in the path of a request with `/` unless the parameter
+`http.protocol.handle-uri-normalization` was `false`. Wagon 4.0 does this only for the location
+of a redirect, and logs a warning if the parameter is `true`. The parameter
+`http.connection.stalecheck` has no effect any more and logs a warning if it is `true`. A pooled
+connection is checked after two seconds without use.
 
 # Upgrade from 3.5.3
 

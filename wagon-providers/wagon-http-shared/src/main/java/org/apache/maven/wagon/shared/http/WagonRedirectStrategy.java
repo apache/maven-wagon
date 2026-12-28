@@ -18,10 +18,15 @@
  */
 package org.apache.maven.wagon.shared.http;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Arrays;
 import java.util.List;
 
 import org.apache.hc.client5.http.impl.DefaultRedirectStrategy;
+import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpException;
+import org.apache.hc.core5.http.HttpHeaders;
 import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpResponse;
 import org.apache.hc.core5.http.HttpStatus;
@@ -35,6 +40,12 @@ import org.apache.hc.core5.util.Args;
  * @since 3.4.0
  */
 public class WagonRedirectStrategy extends DefaultRedirectStrategy {
+
+    /** The context attribute which is {@code true} if a redirect needs an absolute location. */
+    static final String REJECT_RELATIVE_REDIRECT = WagonRedirectStrategy.class.getName() + ".rejectRelativeRedirect";
+
+    /** The context attribute which is {@code true} if the location of a redirect is not normalized. */
+    static final String KEEP_LOCATION = WagonRedirectStrategy.class.getName() + ".keepLocation";
 
     private static final int SC_PERMANENT_REDIRECT = 308;
 
@@ -57,6 +68,25 @@ public class WagonRedirectStrategy extends DefaultRedirectStrategy {
             default:
                 return false;
         }
+    }
+
+    @Override
+    public URI getLocationURI(final HttpRequest request, final HttpResponse response, final HttpContext context)
+            throws HttpException {
+        final Header location = response.getFirstHeader(HttpHeaders.LOCATION);
+        if (location != null
+                && Boolean.TRUE.equals(context.getAttribute(REJECT_RELATIVE_REDIRECT))
+                && !createLocationURI(location.getValue()).isAbsolute()) {
+            throw new ProtocolException("Relative redirect location '" + location.getValue() + "' not allowed");
+        }
+        if (location != null && Boolean.TRUE.equals(context.getAttribute(KEEP_LOCATION))) {
+            try {
+                return request.getUri().resolve(new URI(location.getValue()));
+            } catch (URISyntaxException e) {
+                throw new ProtocolException("Invalid redirect URI: " + location.getValue(), e);
+            }
+        }
+        return super.getLocationURI(request, response, context);
     }
 
     // HttpClient 5's RedirectStrategy no longer has getRedirect(); the exec chain builds the

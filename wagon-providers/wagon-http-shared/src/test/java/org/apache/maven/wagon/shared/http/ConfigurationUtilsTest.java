@@ -18,14 +18,19 @@
  */
 package org.apache.maven.wagon.shared.http;
 
+import java.net.InetAddress;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.cookie.StandardCookieSpec;
+import org.apache.hc.client5.http.protocol.HttpClientContext;
+import org.apache.hc.core5.http.HttpHost;
 import org.apache.maven.wagon.Wagon;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class ConfigurationUtilsTest {
@@ -64,6 +69,39 @@ public class ConfigurationUtilsTest {
         RequestConfig requestConfig = builder.build();
         assertEquals(999, requestConfig.getConnectTimeout().toMilliseconds());
         assertEquals(888, requestConfig.getResponseTimeout().toMilliseconds());
+    }
+
+    @Test
+    void cookiePolicyNamesOfHttpClient4AreMapped() {
+        assertEquals(StandardCookieSpec.RELAXED, cookieSpec("default"));
+        assertEquals(StandardCookieSpec.RELAXED, cookieSpec("standard"));
+        assertEquals(StandardCookieSpec.RELAXED, cookieSpec("compatibility"));
+        assertEquals(StandardCookieSpec.STRICT, cookieSpec("standard-strict"));
+        assertEquals(StandardCookieSpec.IGNORE, cookieSpec("ignoreCookies"));
+        assertEquals(StandardCookieSpec.STRICT, cookieSpec("strict"));
+    }
+
+    private static String cookieSpec(String policy) {
+        HttpMethodConfiguration config = new HttpMethodConfiguration();
+        config.addParam("http.protocol.cookie-policy", policy);
+        RequestConfig.Builder builder = RequestConfig.custom();
+        ConfigurationUtils.copyConfig(config, builder);
+        return builder.build().getCookieSpec();
+    }
+
+    @Test
+    void localAddressIsPartOfTheRoute() throws Exception {
+        HttpMethodConfiguration config = new HttpMethodConfiguration();
+        config.addParam("http.route.local-address", "127.0.0.2");
+        HttpClientContext context = HttpClientContext.create();
+        HttpHost target = new HttpHost("http", "localhost", 80);
+        assertNull(new WagonRoutePlanner().determineRoute(target, context).getLocalAddress());
+
+        ConfigurationUtils.copyConfig(config, context);
+
+        assertEquals(
+                InetAddress.getByName("127.0.0.2"),
+                new WagonRoutePlanner().determineRoute(target, context).getLocalAddress());
     }
 
     @Test
