@@ -20,26 +20,46 @@ package org.apache.maven.wagon.providers.http;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.net.ConnectException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import com.sun.net.httpserver.HttpServer;
 import org.apache.hc.client5.http.HttpRequestRetryStrategy;
+import org.apache.hc.client5.http.RequestRetryStrategy;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpHead;
+import org.apache.hc.client5.http.classic.methods.HttpPut;
 import org.apache.hc.client5.http.impl.DefaultHttpRequestRetryStrategy;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.protocol.HttpClientContext;
 import org.apache.hc.core5.http.HttpRequest;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicHttpResponse;
+import org.apache.hc.core5.http.protocol.HttpContext;
+import org.apache.hc.core5.util.TimeValue;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 public class AbstractHttpClientWagonTest {
+
+    private static final String SERVICE_UNAVAILABLE = "maven.wagon.http.serviceUnavailableRetryStrategy.";
 
     @Test
     public void retryableConfigurationDefaultTest() throws Exception {
@@ -74,7 +94,7 @@ public class AbstractHttpClientWagonTest {
             assertNotNull(handler);
             assertTrue(handler instanceof DefaultHttpRequestRetryStrategy);
             assertEquals(3, field(handler, "maxRetries"));
-            assertTrue(isIdempotent(handler, new HttpHead("/")));
+            assertTrue(isRetriedWhenSent(handler, new HttpHead("/")));
         });
     }
 
@@ -99,26 +119,143 @@ public class AbstractHttpClientWagonTest {
         });
     }
 
-    /** HttpClient 5 has no fixed requestSentEnabled flag; the wagon maps it to idempotency handling. */
-    private static boolean isIdempotent(HttpRequestRetryStrategy handler, HttpRequest request) {
-        try {
-            Class<?> clazz = handler.getClass();
-            Method method = null;
-            while (method == null && clazz != null) {
-                try {
-                    method = clazz.getDeclaredMethod("handleAsIdempotent", HttpRequest.class);
-                } catch (NoSuchMethodException e) {
-                    clazz = clazz.getSuperclass();
-                }
+    @Test
+    void statusIsNotRetriedByDefault() throws Exception {
+        doTestHttpClient(() -> {
+            System.setProperty(SERVICE_UNAVAILABLE + "maxRetries", "2");
+            System.setProperty(SERVICE_UNAVAILABLE + "retryInterval", "200");
+
+            assertFalse(isRetried(503, 1));
+            assertFalse(isRetried(429, 1));
+        });
+    }
+
+    @Test
+    void defaultServiceUnavailableRetryStrategy() throws Exception {
+        doTestHttpClient(() -> {
+            System.setProperty(SERVICE_UNAVAILABLE + "class", "default");
+            System.setProperty(SERVICE_UNAVAILABLE + "maxRetries", "4");
+            System.setProperty(SERVICE_UNAVAILABLE + "retryInterval", "200");
+
+            assertTrue(isRetried(503, 4));
+            assertFalse(isRetried(503, 5));
+            assertFalse(isRetried(429, 1));
+            assertFalse(isRetried(500, 1));
+            assertEquals(200, statusRetry(503, 1).get().toMilliseconds());
+        });
+    }
+
+    @Test
+    void standardServiceUnavailableRetryStrategy() throws Exception {
+        doTestHttpClient(() -> {
+            System.setProperty(SERVICE_UNAVAILABLE + "class", "standard");
+
+            for (int status : new int[] {408, 429, 500, 502, 503, 504}) {
+                assertTrue(isRetried(status, 5), "status " + status);
             }
-            if (method == null) {
-                return false;
-            }
-            method.setAccessible(true);
-            return (boolean) method.invoke(handler, request);
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
+            assertFalse(isRetried(503, 6));
+            assertFalse(isRetried(404, 1));
+        });
+    }
+
+    @Test
+    void unknownServiceUnavailableRetryStrategyIsIgnored() throws Exception {
+        doTestHttpClient(() -> {
+            System.setProperty(SERVICE_UNAVAILABLE + "class", "com.example.Strategy");
+
+            assertFalse(isRetried(503, 1));
+        });
+    }
+
+    @Test
+    void connectionErrorsAreFinal() throws Exception {
+        for (String retryHandler : new String[] {"default", "standard"}) {
+            doTestHttpClient(() -> {
+                System.setProperty("maven.wagon.http.retryHandler.class", retryHandler);
+
+                HttpRequestRetryStrategy handler = getCurrentHandler();
+                HttpGet get = new HttpGet("/");
+                assertFalse(handler.retryRequest(get, new ConnectException(), 1, null));
+                assertFalse(handler.retryRequest(get, new UnknownHostException(), 1, null));
+                assertTrue(handler.retryRequest(get, new IOException(), 1, null));
+            });
         }
+    }
+
+    @Test
+    void uploadIsRepeatedAfterAnErrorUnlessTheHandlerIsDefault() throws Exception {
+        HttpPut put = new HttpPut("/");
+        put.setEntity(new StringEntity("content"));
+        doTestHttpClient(() -> assertTrue(isRetriedWhenSent(getCurrentHandler(), put)));
+        doTestHttpClient(() -> {
+            System.setProperty("maven.wagon.http.retryHandler.class", "default");
+            assertFalse(isRetriedWhenSent(getCurrentHandler(), put));
+        });
+        doTestHttpClient(() -> {
+            System.setProperty("maven.wagon.http.retryHandler.class", "default");
+            System.setProperty("maven.wagon.http.retryHandler.requestSentEnabled", "true");
+            assertTrue(isRetriedWhenSent(getCurrentHandler(), put));
+        });
+    }
+
+    private boolean isRetried(int status, int execCount) {
+        assertFalse(getCurrentHandler().retryRequest(new BasicHttpResponse(status), execCount, null));
+        return statusRetry(status, execCount).isPresent();
+    }
+
+    private Optional<TimeValue> statusRetry(int status, int execCount) {
+        return invoke("createStatusRetryStrategy", RequestRetryStrategy.class)
+                .retryRequest(new HttpGet("/"), new BasicHttpResponse(status), execCount, null);
+    }
+
+    @Test
+    void negativeRetryCountDoesNotRetry() throws Exception {
+        doTestHttpClient(() -> {
+            System.setProperty("maven.wagon.http.retryHandler.count", "-1");
+
+            assertFalse(isRetriedWhenSent(getCurrentHandler(), new HttpGet("/")));
+        });
+    }
+
+    @Test
+    void errorsAndStatusesAreCountedSeparately() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            int request = requests.incrementAndGet();
+            if (request != 4) {
+                exchange.getResponseHeaders().add("Connection", "close");
+                exchange.sendResponseHeaders(request < 4 ? 503 : 200, -1);
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            doTestHttpClient(() -> {
+                System.setProperty(SERVICE_UNAVAILABLE + "class", "default");
+                System.setProperty(SERVICE_UNAVAILABLE + "retryInterval", "1");
+                System.setProperty("maven.wagon.http.retryHandler.count", "1");
+
+                HttpGet get =
+                        new HttpGet("http://127.0.0.1:" + server.getAddress().getPort() + "/");
+                try {
+                    int status = invoke("getHttpClient", CloseableHttpClient.class)
+                            .execute(get, response -> response.getCode());
+                    assertEquals(200, status);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+        } finally {
+            server.stop(0);
+        }
+        assertEquals(5, requests.get());
+    }
+
+    private static boolean isRetriedWhenSent(HttpRequestRetryStrategy handler, HttpRequest request) {
+        HttpContext context = HttpClientContext.create();
+        context.setAttribute("org.apache.maven.wagon.shared.http.WagonRequestExecutor.requestSent", true);
+        return handler.retryRequest(request, new IOException(), 1, context);
     }
 
     private static Object field(Object target, String name) {
@@ -143,13 +280,17 @@ public class AbstractHttpClientWagonTest {
     }
 
     private HttpRequestRetryStrategy getCurrentHandler() {
+        return invoke("createRetryHandler", HttpRequestRetryStrategy.class);
+    }
+
+    private static <T> T invoke(String name, Class<T> type) {
         try {
             Class<?> impl = Thread.currentThread()
                     .getContextClassLoader()
                     .loadClass("org.apache.maven.wagon.shared.http.AbstractHttpClientWagon");
-            Method createRetryHandler = impl.getDeclaredMethod("createRetryHandler");
-            createRetryHandler.setAccessible(true);
-            return HttpRequestRetryStrategy.class.cast(createRetryHandler.invoke(null));
+            Method method = impl.getDeclaredMethod(name);
+            method.setAccessible(true);
+            return type.cast(method.invoke(null));
         } catch (final Exception e) {
             throw new IllegalStateException(e);
         }
@@ -177,7 +318,13 @@ public class AbstractHttpClientWagonTest {
         String retryCount = System.getProperty("maven.wagon.http.retryHandler.count");
         String retrySent = System.getProperty("maven.wagon.http.retryHandler.requestSentEnabled");
         String retryExceptions = System.getProperty("maven.wagon.http.retryHandler.nonRetryableClasses");
+        String unavailableClass = System.getProperty(SERVICE_UNAVAILABLE + "class");
+        String unavailableRetries = System.getProperty(SERVICE_UNAVAILABLE + "maxRetries");
+        String unavailableInterval = System.getProperty(SERVICE_UNAVAILABLE + "retryInterval");
         try {
+            System.clearProperty(SERVICE_UNAVAILABLE + "class");
+            System.clearProperty(SERVICE_UNAVAILABLE + "maxRetries");
+            System.clearProperty(SERVICE_UNAVAILABLE + "retryInterval");
             System.clearProperty("maven.wagon.http.retryHandler.class");
             System.clearProperty("maven.wagon.http.retryHandler.count");
             System.clearProperty("maven.wagon.http.retryHandler.requestSentEnabled");
@@ -185,6 +332,9 @@ public class AbstractHttpClientWagonTest {
             thread.setContextClassLoader(loader);
             test.run();
         } finally {
+            restore(SERVICE_UNAVAILABLE + "class", unavailableClass);
+            restore(SERVICE_UNAVAILABLE + "maxRetries", unavailableRetries);
+            restore(SERVICE_UNAVAILABLE + "retryInterval", unavailableInterval);
             restore("maven.wagon.http.retryHandler.class", retryClass);
             restore("maven.wagon.http.retryHandler.count", retryCount);
             restore("maven.wagon.http.retryHandler.requestSentEnabled", retrySent);

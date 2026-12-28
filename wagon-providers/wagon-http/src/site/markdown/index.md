@@ -49,14 +49,23 @@ Other features can be configured through system properties:
 Since version 3.2, the retry handler can be configured with system properties:
 
 - `maven.wagon.http.retryHandler.class` supports this set of values:
-    - `default` will use a [`DefaultHttpRequestRetryStrategy`](https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/impl/DefaultHttpRequestRetryStrategy.html) respecting `requestSentEnabled`, `count` and `nonRetryableClasses`.
-    - `standard` will use a [`DefaultHttpRequestRetryStrategy`](https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/impl/DefaultHttpRequestRetryStrategy.html) respecting `count`. This is the default value.
+    - `default` respects `requestSentEnabled`, `count` and `nonRetryableClasses`. It repeats an upload which was sent completely only if `requestSentEnabled` is set.
+    - `standard` respects `requestSentEnabled` and `count`, and repeats all idempotent requests, uploads included. This is the default value.
     - Any fully qualified name of a [`HttpRequestRetryStrategy`](https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/HttpRequestRetryStrategy.html) implementation will be instantiated with its default constructor.<dl><dt>Attention</dt><dd>This will not work with the shaded version bundled with Maven.</dd></dl>
-- `maven.wagon.http.retryHandler.requestSentEnabled` = `true`/`false` (`false` by default), also retry requests which are not idempotent (only the `default` implementation).
+- `maven.wagon.http.retryHandler.requestSentEnabled` = `true`/`false` (`false` by default), also retry the requests which `default` or `standard` would not repeat once they were sent completely.
 - `maven.wagon.http.retryHandler.count` = number of retries for `default` or `standard` implementations.
-- `maven.wagon.http.retryHandler.nonRetryableClasses` = a comma-separated list of fully qualified class names bypassing the retries (only the `default` implementation). If not set, no exception class is excluded.
+- `maven.wagon.http.retryHandler.nonRetryableClasses` = a comma-separated list of fully qualified class names bypassing the retries (only the `default` implementation). If not set, `InterruptedIOException`, `UnknownHostException`, `ConnectException`, `NoRouteToHostException` and `SSLException` are not retried.
 
-The `maven.wagon.http.serviceUnavailableRetryStrategy.*` properties supported before the move to Apache HttpComponents 5 have no effect any more; a warning is logged when one is set.
+By default, a response is not retried because of its status, except for the backoff after status 429. More retries can be configured with system properties:
+
+- `maven.wagon.http.serviceUnavailableRetryStrategy.class` supports this set of values:
+    - `none` does not retry. This is the default value.
+    - `default` retries status 503.
+    - `standard` retries status 408, 429, 500, 502, 503 and 504.
+- `maven.wagon.http.serviceUnavailableRetryStrategy.retryInterval` = time in ms between the retries (default 1000).
+- `maven.wagon.http.serviceUnavailableRetryStrategy.maxRetries` = number of retries (default 5).
+
+Any other class is ignored with a warning. A custom `HttpRequestRetryStrategy` in `maven.wagon.http.retryHandler.class` can retry responses, too.
 
 <dl>
 <dt>Attention</dt>
