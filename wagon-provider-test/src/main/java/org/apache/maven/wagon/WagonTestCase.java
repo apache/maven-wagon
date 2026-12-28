@@ -75,7 +75,7 @@ import static org.mockito.Mockito.mock;
  * @author <a href="mailto:jason@maven.org">Jason van Zyl</a>
  */
 @PlexusTest
-public abstract class WagonTestCase implements PlexusTestConfiguration {
+public abstract class WagonTestCase extends LegacyTestResources implements PlexusTestConfiguration {
     @Override
     public void customizeConfiguration(ContainerConfiguration configuration) {
         // the providers are @Named beans now, so the container has to read META-INF/sisu

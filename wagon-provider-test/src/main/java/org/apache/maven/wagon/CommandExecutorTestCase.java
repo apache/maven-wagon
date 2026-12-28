@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  *
  */
 @PlexusTest
-public abstract class CommandExecutorTestCase implements PlexusTestConfiguration {
+public abstract class CommandExecutorTestCase extends LegacyTestResources implements PlexusTestConfiguration {
 
     @Inject
     private PlexusContainer container;
