@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.StringTokenizer;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Logger;
 
 import org.apache.maven.wagon.AbstractWagon;
 import org.apache.maven.wagon.CommandExecutionException;
@@ -328,8 +329,8 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
 
     /**
      * Splits a configured argument string and appends the result to the command line. Spaces separate arguments,
-     * single or double quotes group them, and backslashes are ordinary characters. A quote that is never closed
-     * runs to the end of the line.
+     * single or double quotes group them, and backslashes are ordinary characters. As in Wagon 3.5.3, an unmatched
+     * quote discards the entire configured line.
      */
     static void addLine(ProcessBuilder commandLine, String line) {
         if (line == null || line.isEmpty()) {
@@ -371,6 +372,11 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
                     }
                     break;
             }
+        }
+        if (state != 0) {
+            Logger.getLogger(ScpExternalWagon.class.getName())
+                    .warning("Ignoring SSH or SCP options with an unmatched quote");
+            return;
         }
         if (current.length() > 0) {
             tokens.add(current.toString());
