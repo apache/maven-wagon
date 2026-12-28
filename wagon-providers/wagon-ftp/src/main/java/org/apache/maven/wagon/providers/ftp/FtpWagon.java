@@ -363,8 +363,13 @@ public class FtpWagon extends StreamWagon {
 
             resource.setContentLength(contentLength);
 
+            long requested = resource.getLastModified();
             resource.setLastModified(lastModified);
 
+            // A skipped download never calls getTransfer to read the final RETR reply.
+            if (requested != 0 && requested >= lastModified) {
+                return;
+            }
             is = ftp.retrieveFileStream(filename);
         } catch (IOException e) {
             throw new TransferFailedException("Error transferring file via FTP", e);
