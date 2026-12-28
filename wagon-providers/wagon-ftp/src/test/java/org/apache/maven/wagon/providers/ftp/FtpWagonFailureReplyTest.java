@@ -18,6 +18,7 @@
  */
 package org.apache.maven.wagon.providers.ftp;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +45,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FtpWagonFailureReplyTest {
     @TempDir
@@ -94,7 +96,7 @@ class FtpWagonFailureReplyTest {
 
         ListenerFactory listenerFactory = new ListenerFactory();
         listenerFactory.setPort(0);
-        listenerFactory.setServerAddress("localhost");
+        listenerFactory.setServerAddress("127.0.0.1");
         listener = listenerFactory.createListener();
         FtpServerFactory serverFactory = new FtpServerFactory();
         serverFactory.addListener("default", listener);
@@ -111,13 +113,29 @@ class FtpWagonFailureReplyTest {
         AuthenticationInfo authentication = new AuthenticationInfo();
         authentication.setUserName("admin");
         authentication.setPassword("admin");
-        wagon.connect(new Repository("test", "ftp://localhost:" + listener.getPort()), authentication);
+        wagon.connect(new Repository("test", "ftp://127.0.0.1:" + listener.getPort()), authentication);
     }
 
     @AfterEach
     void stop() throws Exception {
         wagon.disconnect();
         server.stop();
+    }
+
+    @Test
+    void skippedFileDownloadLeavesTheControlConnectionUsable() throws Exception {
+        File destination = directory.resolve("destination").toFile();
+        assertTrue(wagon.resourceExists("existing"));
+        assertFalse(wagon.getIfNewer("existing", destination, Long.MAX_VALUE));
+        assertFalse(destination.exists());
+        assertTrue(wagon.resourceExists("existing"));
+    }
+
+    @Test
+    void skippedStreamDownloadLeavesTheControlConnectionUsable() throws Exception {
+        assertTrue(wagon.resourceExists("existing"));
+        assertFalse(wagon.getIfNewerToStream("existing", new ByteArrayOutputStream(), Long.MAX_VALUE));
+        assertTrue(wagon.resourceExists("existing"));
     }
 
     @Test

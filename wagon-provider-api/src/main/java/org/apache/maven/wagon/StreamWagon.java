@@ -176,6 +176,8 @@ public abstract class StreamWagon extends AbstractWagon implements StreamingWago
 
         fireGetInitiated(resource, null);
 
+        resource.setLastModified(timestamp);
+
         InputStream is = getInputStream(resource);
 
         // always get if timestamp is 0 (ie, target doesn't exist), otherwise only if older than the remote file
