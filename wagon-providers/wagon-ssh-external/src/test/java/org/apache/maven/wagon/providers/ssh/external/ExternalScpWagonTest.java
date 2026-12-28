@@ -185,8 +185,9 @@ public class ExternalScpWagonTest {
     }
 
     @Test
-    void unclosedQuoteRunsToTheEndOfTheLine() {
-        assertEquals(Arrays.asList("-o", "A b"), split("-o \"A b"));
+    void unclosedQuoteDiscardsTheEntireOptionLine() {
+        assertTrue(split("-v -o \"A b").isEmpty());
+        assertTrue(split("-v -o 'A b").isEmpty());
     }
 
     @Test
