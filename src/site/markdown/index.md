@@ -115,6 +115,10 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
   also does this for empty uploads.
 - `StreamWagon.getToStream` can download more than 2 GiB. Providers that set a byte limit on
   `AbstractWagon.transfer` can read the remaining bytes from the input after the transfer.
+- With `maven.wagon.http.serviceUnavailableRetryStrategy.class=standard`, the configured
+  `maxRetries` now limits retries for HTTP 429. Earlier versions restarted the retry counter
+  after each backoff. Use `none` (the default) or `default` for exponential backoff on 429.
+  A nonpositive initial delay disables exponential backoff.
 - After an HTTP 429 retry succeeds, the HTTP provider returns the new response body for a download
   or reports a single completion event for an upload.
 - [WebDAV](./wagon-providers/wagon-webdav-jackrabbit/) listings preserve literal plus signs and
