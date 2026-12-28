@@ -18,6 +18,7 @@
  */
 package org.apache.maven.wagon.providers.http;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -29,14 +30,17 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.sun.net.httpserver.HttpServer;
+import org.apache.maven.wagon.StreamWagon;
 import org.apache.maven.wagon.Wagon;
 import org.apache.maven.wagon.repository.Repository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Transfers files with the classes of the shaded jar only.
@@ -69,6 +73,50 @@ class ShadedJarIT {
 
         assertArrayEquals(CONTENT, resources.get("/resource"));
         assertArrayEquals(CONTENT, Files.readAllBytes(target));
+    }
+
+    @Test
+    void streamDownloadRecoversAfterRateLimit() throws Exception {
+        checkDownload(Paths.get(System.getProperty("wagon.shadedJar")));
+        String baseline = System.getProperty("wagon.baselineShadedJar");
+        if (baseline != null) {
+            checkDownload(Paths.get(baseline));
+        }
+    }
+
+    private void checkDownload(Path jar) throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/resource", exchange -> {
+            try {
+                if (requests.incrementAndGet() == 1) {
+                    exchange.sendResponseHeaders(429, -1);
+                } else {
+                    exchange.sendResponseHeaders(200, CONTENT.length);
+                    exchange.getResponseBody().write(CONTENT);
+                }
+            } finally {
+                exchange.close();
+            }
+        });
+        server.start();
+        try (URLClassLoader loader =
+                new ShadedClassLoader(jar.toUri().toURL(), getClass().getClassLoader())) {
+            StreamWagon wagon = (StreamWagon)
+                    loader.loadClass(HttpWagon.class.getName()).getConstructor().newInstance();
+            wagon.connect(new Repository(
+                    "test", "http://127.0.0.1:" + server.getAddress().getPort()));
+            try {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                wagon.getToStream("resource", output);
+                assertEquals(2, requests.get(), jar.toString());
+                assertArrayEquals(CONTENT, output.toByteArray(), jar.toString());
+            } finally {
+                wagon.disconnect();
+            }
+        } finally {
+            server.stop(0);
+        }
     }
 
     private static HttpServer startServer(Map<String, byte[]> resources) throws IOException {
