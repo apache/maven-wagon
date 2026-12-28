@@ -130,6 +130,13 @@ public class WagonTestCaseConfigurator implements Contextualizable {
         return useCaseConfigsDom;
     }
 
+    /** @deprecated Use {@link #setUseCaseConfigsResource(String)} for classpath configuration. */
+    @Deprecated
+    public void setUseCaseConfigs(final PlexusConfiguration useCaseConfigs) {
+        this.useCaseConfigsResource = null;
+        this.useCaseConfigsDom = useCaseConfigs;
+    }
+
     public void setUseCaseConfigsResource(final String useCaseConfigsResource) {
         this.useCaseConfigsResource = useCaseConfigsResource;
         this.useCaseConfigsDom = null;
