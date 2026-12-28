@@ -48,7 +48,6 @@ import static org.mockito.Mockito.verify;
  * Transfers which the server refuses with 429 before it accepts them.
  */
 class HttpWagonTooManyRequestsTest extends HttpWagonHttpServerTestCase {
-    // HttpClient repeats a request three times itself, the fourth refusal is the first one the wagon sees
     private static final int REFUSALS = 4;
 
     private static final byte[] CONTENT = "content".getBytes(StandardCharsets.US_ASCII);
@@ -57,7 +56,15 @@ class HttpWagonTooManyRequestsTest extends HttpWagonHttpServerTestCase {
 
     private final TransferListener listener = mock(TransferListener.class);
 
-    private final HttpWagon wagon = new HttpWagon();
+    private final AtomicInteger backoffs = new AtomicInteger();
+
+    private final HttpWagon wagon = new HttpWagon() {
+        @Override
+        protected int backoff(int wait, String url) {
+            backoffs.incrementAndGet();
+            return wait;
+        }
+    };
 
     @TempDir
     private Path temp;
@@ -66,7 +73,6 @@ class HttpWagonTooManyRequestsTest extends HttpWagonHttpServerTestCase {
     void connect() throws Exception {
         context.addServlet(new ServletHolder(new RefusingServlet()), "/*");
         startServer();
-        wagon.setInitialBackoffSeconds(1);
         wagon.addTransferListener(listener);
         wagon.connect(new Repository("test", "http://localhost:" + getPort()));
     }
@@ -96,6 +102,8 @@ class HttpWagonTooManyRequestsTest extends HttpWagonHttpServerTestCase {
 
     private void assertCompletedOnce() {
         assertEquals(REFUSALS + 1, requests.get());
+        // HttpClient does not repeat a request on its own, without a delay
+        assertEquals(REFUSALS, backoffs.get());
         verify(listener).transferCompleted(any(TransferEvent.class));
         verify(listener, never()).transferError(any(TransferEvent.class));
     }

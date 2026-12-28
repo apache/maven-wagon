@@ -39,6 +39,7 @@ import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -50,6 +51,7 @@ import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.hc.client5.http.HttpRequestRetryStrategy;
+import org.apache.hc.client5.http.RequestRetryStrategy;
 import org.apache.hc.client5.http.auth.AuthCache;
 import org.apache.hc.client5.http.auth.AuthSchemeFactory;
 import org.apache.hc.client5.http.auth.AuthScope;
@@ -64,7 +66,7 @@ import org.apache.hc.client5.http.classic.methods.HttpPut;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequest;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.cookie.StandardCookieSpec;
-import org.apache.hc.client5.http.impl.DefaultHttpRequestRetryStrategy;
+import org.apache.hc.client5.http.impl.ChainElement;
 import org.apache.hc.client5.http.impl.DefaultSchemePortResolver;
 import org.apache.hc.client5.http.impl.auth.BasicAuthCache;
 import org.apache.hc.client5.http.impl.auth.BasicCredentialsProvider;
@@ -75,6 +77,7 @@ import org.apache.hc.client5.http.impl.auth.NTLMSchemeFactory;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
+import org.apache.hc.client5.http.impl.classic.HttpRequestRetryExec;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
 import org.apache.hc.client5.http.impl.routing.DefaultRoutePlanner;
 import org.apache.hc.client5.http.io.HttpClientConnectionManager;
@@ -456,18 +459,43 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
     private static final String RETRY_HANDLER_EXCEPTIONS =
             System.getProperty("maven.wagon.http.retryHandler.nonRetryableClasses");
 
+    /**
+     * The type of the serviceUnavailableRetryStrategy, defaults to {@code none}. {@code default} retries the status
+     * 503, {@code standard} retries 408, 429, 500, 502, 503 and 504.
+     */
+    private static final String SERVICE_UNAVAILABLE_RETRY_STRATEGY_CLASS =
+            System.getProperty("maven.wagon.http.serviceUnavailableRetryStrategy.class", "none");
+
+    /**
+     * Interval in milliseconds between retries when using a serviceUnavailableRetryStrategy.
+     * <b>1000 by default</b>
+     */
+    private static final int SERVICE_UNAVAILABLE_RETRY_STRATEGY_RETRY_INTERVAL =
+            Integer.getInteger("maven.wagon.http.serviceUnavailableRetryStrategy.retryInterval", 1000);
+
+    /**
+     * Maximum number of retries when using a serviceUnavailableRetryStrategy.
+     * <b>5 by default</b>
+     */
+    private static final int SERVICE_UNAVAILABLE_RETRY_STRATEGY_MAX_RETRIES =
+            Integer.getInteger("maven.wagon.http.serviceUnavailableRetryStrategy.maxRetries", 5);
+
     private static HttpRequestRetryStrategy createRetryHandler() {
         switch (RETRY_HANDLER_CLASS) {
             case "default":
-                return new WagonHttpRequestRetryStrategy(
+                return new WagonRetryStrategy(
                         RETRY_HANDLER_COUNT,
-                        TimeValue.ofMilliseconds(0),
                         RETRY_HANDLER_EXCEPTIONS == null || RETRY_HANDLER_EXCEPTIONS.isEmpty()
-                                ? java.util.Collections.emptyList()
+                                ? WagonRetryStrategy.NON_RETRYABLE_EXCEPTIONS
                                 : getNonRetryableExceptions(),
-                        java.util.Collections.emptyList());
+                        false,
+                        RETRY_HANDLER_REQUEST_SENT_ENABLED);
             case "standard":
-                return new DefaultHttpRequestRetryStrategy(RETRY_HANDLER_COUNT, TimeValue.ofMilliseconds(0));
+                return new WagonRetryStrategy(
+                        RETRY_HANDLER_COUNT,
+                        WagonRetryStrategy.NON_RETRYABLE_EXCEPTIONS,
+                        true,
+                        RETRY_HANDLER_REQUEST_SENT_ENABLED);
             default:
                 try {
                     final ClassLoader classLoader = AbstractHttpClientWagon.class.getClassLoader();
@@ -481,38 +509,29 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         }
     }
 
-    /** Preserves the wagon's {@code requestSentEnabled} semantics on top of HttpClient 5's strategy. */
-    private static final class WagonHttpRequestRetryStrategy extends DefaultHttpRequestRetryStrategy {
-        private WagonHttpRequestRetryStrategy(
-                int maxRetries,
-                TimeValue retryInterval,
-                Collection<Class<? extends IOException>> ignoredExceptions,
-                Collection<Integer> retriableCodes) {
-            super(maxRetries, retryInterval, ignoredExceptions, retriableCodes);
-        }
-
-        @Override
-        protected boolean handleAsIdempotent(org.apache.hc.core5.http.HttpRequest request) {
-            return RETRY_HANDLER_REQUEST_SENT_ENABLED || super.handleAsIdempotent(request);
-        }
+    private static RequestRetryStrategy createStatusRetryStrategy() {
+        return new WagonStatusRetryStrategy(
+                getRetryableStatuses(),
+                SERVICE_UNAVAILABLE_RETRY_STRATEGY_MAX_RETRIES,
+                TimeValue.ofMilliseconds(SERVICE_UNAVAILABLE_RETRY_STRATEGY_RETRY_INTERVAL));
     }
 
-    // NOTE: HttpClient 5 has no ServiceUnavailableRetryStrategy. The wagon properties
-    // maven.wagon.http.serviceUnavailableRetryStrategy.* therefore no longer have an effect
-    // on this provider. This is an unavoidable functional break of the 4.x -> 5.x migration.
-
-    static {
-        for (String name : new String[] {
-            "maven.wagon.http.serviceUnavailableRetryStrategy.class",
-            "maven.wagon.http.serviceUnavailableRetryStrategy.retryInterval",
-            "maven.wagon.http.serviceUnavailableRetryStrategy.maxRetries"
-        }) {
-            if (System.getProperty(name) != null) {
+    private static Collection<Integer> getRetryableStatuses() {
+        switch (SERVICE_UNAVAILABLE_RETRY_STRATEGY_CLASS) {
+            case "none":
+                return Collections.emptyList();
+            case "default":
+                return WagonStatusRetryStrategy.DEFAULT_STATUSES;
+            case "standard":
+                return WagonStatusRetryStrategy.STANDARD_STATUSES;
+            default:
                 LoggerFactory.getLogger(AbstractHttpClientWagon.class)
                         .warn(
-                                "System property {} is ignored: HttpClient 5 has no service unavailable retry strategy",
-                                name);
-            }
+                                "System property maven.wagon.http.serviceUnavailableRetryStrategy.class={} is ignored: "
+                                        + "HttpClient 5 has no such interface, name a HttpRequestRetryStrategy in "
+                                        + "maven.wagon.http.retryHandler.class instead",
+                                SERVICE_UNAVAILABLE_RETRY_STRATEGY_CLASS);
+                return Collections.emptyList();
         }
     }
 
@@ -544,7 +563,12 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                 .useSystemProperties() //
                 .disableConnectionState() //
                 .setConnectionManager(httpClientConnectionManager) //
+                .setRequestExecutor(new WagonRequestExecutor())
                 .setRetryStrategy(createRetryHandler())
+                .addExecInterceptorBefore(
+                        ChainElement.RETRY.name(),
+                        "STATUS_RETRY",
+                        new HttpRequestRetryExec(createStatusRetryStrategy()))
                 .setDefaultAuthSchemeRegistry(createAuthSchemeRegistry())
                 .replaceExecInterceptor(
                         "REDIRECT",
