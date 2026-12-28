@@ -67,7 +67,6 @@ import org.apache.hc.client5.http.classic.methods.HttpUriRequest;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.cookie.StandardCookieSpec;
 import org.apache.hc.client5.http.impl.ChainElement;
-import org.apache.hc.client5.http.impl.DefaultSchemePortResolver;
 import org.apache.hc.client5.http.impl.auth.BasicAuthCache;
 import org.apache.hc.client5.http.impl.auth.BasicCredentialsProvider;
 import org.apache.hc.client5.http.impl.auth.BasicScheme;
@@ -79,9 +78,9 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.client5.http.impl.classic.HttpRequestRetryExec;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
-import org.apache.hc.client5.http.impl.routing.DefaultRoutePlanner;
 import org.apache.hc.client5.http.io.HttpClientConnectionManager;
 import org.apache.hc.client5.http.protocol.HttpClientContext;
+import org.apache.hc.client5.http.routing.HttpRoutePlanner;
 import org.apache.hc.client5.http.socket.ConnectionSocketFactory;
 import org.apache.hc.client5.http.socket.PlainConnectionSocketFactory;
 import org.apache.hc.client5.http.ssl.DefaultHostnameVerifier;
@@ -559,6 +558,8 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
     private static CloseableHttpClient httpClient = createClient();
 
     private static CloseableHttpClient createClient() {
+        // redirects need the same proxy and local address as the first request
+        HttpRoutePlanner routePlanner = new WagonRoutePlanner();
         return HttpClientBuilder.create() //
                 .useSystemProperties() //
                 .disableConnectionState() //
@@ -570,11 +571,8 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                         "STATUS_RETRY",
                         new HttpRequestRetryExec(createStatusRetryStrategy()))
                 .setDefaultAuthSchemeRegistry(createAuthSchemeRegistry())
-                .replaceExecInterceptor(
-                        "REDIRECT",
-                        new WagonRedirectExec(
-                                new DefaultRoutePlanner(DefaultSchemePortResolver.INSTANCE),
-                                new WagonRedirectStrategy()))
+                .setRoutePlanner(routePlanner)
+                .replaceExecInterceptor("REDIRECT", new WagonRedirectExec(routePlanner, new WagonRedirectStrategy()))
                 .addRequestInterceptorLast(new OriginScopedHeadersInterceptor())
                 .build();
     }
@@ -919,6 +917,9 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         localContext.setCredentialsProvider(credentialsProvider);
         localContext.setAuthCache(authCache);
         localContext.setRequestConfig(requestConfigBuilder.build());
+        if (config != null) {
+            ConfigurationUtils.copyConfig(config, localContext);
+        }
         if (ORIGIN_SCOPED_HEADERS) {
             // configured headers stay with the repository they were configured for, see
             // OriginScopedHeadersInterceptor: a redirect to another origin does not carry them
