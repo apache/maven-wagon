@@ -19,6 +19,7 @@
 package org.apache.maven.wagon.providers.ssh;
 
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -102,6 +103,17 @@ public abstract class AbstractEmbeddedScpWagonWithKeyTest extends StreamingWagon
     @Override
     protected boolean supportsGetIfNewer() {
         return false;
+    }
+
+    /** @deprecated Use {@link #testWithSpaces(Path)} with a JUnit Jupiter temporary directory. */
+    @Deprecated
+    public void testWithSpaces() throws Exception {
+        Path tempDir = Files.createTempDirectory("wagon-ssh");
+        try {
+            testWithSpaces(tempDir);
+        } finally {
+            deleteDirectory(tempDir);
+        }
     }
 
     @Test
