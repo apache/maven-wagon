@@ -20,6 +20,11 @@ package org.apache.maven.wagon.tck.http;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -49,6 +54,8 @@ import static org.apache.maven.wagon.tck.http.util.TestUtil.getResource;
 public abstract class HttpWagonTests {
 
     private ServerFixture serverFixture;
+
+    private static final Set<File> TMP_FILES = new HashSet<>();
 
     private static PlexusContainer container;
 
@@ -122,6 +129,14 @@ public abstract class HttpWagonTests {
 
     @AfterAll
     public static void afterAll() {
+        for (File file : TMP_FILES) {
+            try {
+                deleteTemporaryFile(file.toPath());
+            } catch (IOException e) {
+                logger.warn("Cannot remove temporary file " + file, e);
+            }
+        }
+        TMP_FILES.clear();
         if (container != null) {
             try {
                 container.release(configurator);
@@ -243,5 +258,52 @@ public abstract class HttpWagonTests {
 
     protected Wagon getWagon() {
         return wagon;
+    }
+
+    private static void deleteTemporaryFile(Path path) throws IOException {
+        if (!Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            Files.deleteIfExists(path);
+            return;
+        }
+        Files.walkFileTree(path, new SimpleFileVisitor<Path>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                Files.delete(file);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path dir, IOException failure) throws IOException {
+                if (failure != null) {
+                    throw failure;
+                }
+                Files.delete(dir);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+    }
+
+    /** @deprecated Use {@link #getPort()} for the port assigned to the fixture. */
+    @Deprecated
+    protected int getPortPropertyValue() {
+        return Integer.parseInt(System.getProperty("test.port", "-1"));
+    }
+
+    /** @deprecated Use the configuration resource of the provider under test. */
+    @Deprecated
+    protected static WagonTestCaseConfigurator getConfigurator() {
+        return configurator;
+    }
+
+    /** @deprecated Use JUnit Jupiter's {@code @TempDir}. */
+    @Deprecated
+    protected static Set<File> getTmpfiles() {
+        return TMP_FILES;
+    }
+
+    /** @deprecated Use the repository of {@link #getWagon()} after connecting. */
+    @Deprecated
+    protected Repository getRepo() {
+        return repo;
     }
 }
