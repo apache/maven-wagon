@@ -47,13 +47,43 @@ The HTTP and WebDAV providers share `wagon-http-shared`. Both SSH providers use 
 The development guide explains how to use the [provider tests](./developer-guide.html#Testing_with_wagon-provider-test)
 and the [HTTP test suite](./developer-guide.html#The_HTTP_TCK).
 
-# Upgrade from 3.5.3 to 4.0.0-M1
+# Upgrade from 3.6.0 to 4.0.0-M1
 
-Wagon 4.0.0-M1 requires Java 8. The following changes can affect an existing setup:
+HTTP and WebDAV use HttpClient 5.7. Recompile custom providers against the new
+`org.apache.hc` types. A binary calling `AbstractHttpClientWagon.getHttpClient()`
+can fail with `NoSuchMethodError` because its return type changed.
 
-- **Apache HttpClient 5** replaces HttpClient 4 in the HTTP and WebDAV providers. Classes which use
-  `org.apache.http` types of these providers need to move to `org.apache.hc`, and the
-  `maven.wagon.http.serviceUnavailableRetryStrategy.*` properties have no effect.
+For a custom retry policy, replace the HttpClient 4 handler with a strategy.
+For example, these constructors select three retries with the standard policy.
+
+```java
+// 3.6
+new org.apache.http.impl.client.StandardHttpRequestRetryHandler(3, false);
+// 4.0
+new org.apache.hc.client5.http.impl.DefaultHttpRequestRetryStrategy(
+    3, org.apache.hc.core5.util.TimeValue.ofMilliseconds(0));
+```
+
+For `maven.wagon.http.retryHandler.class`, supply a class implementing
+`HttpRequestRetryStrategy` with a public no-argument constructor.
+The default setting `standard` allows three retries and can retry HTTP 503.
+Remove the ignored `maven.wagon.http.serviceUnavailableRetryStrategy` settings
+`class`, `retryInterval` and `maxRetries`. These request parameters also have
+no effect in 4.0.
+
+- `http.connection.stalecheck`
+- `http.route.local-address`
+- `http.protocol.reject-relative-redirect`
+- `http.protocol.handle-uri-normalization`
+
+# Upgrade from 3.5.3
+
+For a direct upgrade, apply the HTTP changes above and check each item below.
+Both versions require Java 8. The milestone still ships the deprecated providers.
+
+- **Dependencies.** Declare libraries used by your code directly. Check the
+  resolved graph with `mvn dependency:tree -Dincludes=org.codehaus.plexus:plexus-utils`.
+  SCM and test support can still bring in this library transitively.
 - **Component descriptors.** The providers no longer ship `META-INF/plexus/components.xml`; they are indexed in
   `META-INF/sisu`. Maven is not affected. `plexus-container-default`, and a Sisu container with classpath scanning
   switched off, no longer find them.
