@@ -121,6 +121,8 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
   A nonpositive initial delay disables exponential backoff.
 - After an HTTP 429 retry succeeds, the HTTP provider returns the new response body for a download
   or reports a single completion event for an upload.
+- The upload of a stream fails if the server answers HTTP 429 after it read the stream. Earlier versions
+  repeated the request without its content. The upload of a file is still repeated.
 - [WebDAV](./wagon-providers/wagon-webdav-jackrabbit/) listings preserve literal plus signs and
   include children listed before their parent, even when a reverse proxy changes the path.
 
