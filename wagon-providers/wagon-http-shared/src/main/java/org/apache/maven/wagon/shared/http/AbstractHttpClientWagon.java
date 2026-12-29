@@ -133,7 +133,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         if (config == null || config.getParams() == null) {
             return true;
         }
-        String value = config.getParams().getProperty("http.protocol.expect-continue");
+        String value = ConfigurationUtils.getParam(config.getParams(), "http.protocol.expect-continue");
         return value == null || Boolean.parseBoolean(value);
     }
 
@@ -800,9 +800,12 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                                 url, response.getCode(), response.getReasonPhrase(), getProxyInfo()));
 
                     case SC_TOO_MANY_REQUESTS:
-                        EntityUtils.consumeQuietly(response.getEntity());
-                        put(backoff(wait, url), resource, source, httpEntity, url);
-                        return;
+                        if (httpEntity.isRepeatable()) {
+                            EntityUtils.consumeQuietly(response.getEntity());
+                            put(backoff(wait, url), resource, source, httpEntity, url);
+                            return;
+                        }
+                    // fall through, the content was read and cannot be sent again
                     // add more entries here
                     default:
                         EntityUtils.consumeQuietly(response.getEntity());

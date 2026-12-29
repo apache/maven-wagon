@@ -125,6 +125,9 @@ Both versions require Java 8. The milestone still ships the deprecated providers
   A nonpositive initial delay disables exponential backoff.
 - After an HTTP 429 retry succeeds, the HTTP provider returns the new response body for a download
   or reports a single completion event for an upload.
+- The upload of a stream is repeated with its content if the server answers HTTP 429. Earlier versions
+  repeated the request without the content. If `http.protocol.expect-continue` is set to `false`, the stream
+  is not buffered and the upload fails.
 - [WebDAV](./wagon-providers/wagon-webdav-jackrabbit/) listings preserve literal plus signs and
   include children listed before their parent, even when a reverse proxy changes the path.
 
