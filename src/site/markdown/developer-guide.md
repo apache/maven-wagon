@@ -264,6 +264,20 @@ check the request count against them. `HttpWagonTest` (wagon-http) declares
 `Get=false, Put=true, Proxy=true`; `HttpWagonPreemptiveTest` subclasses it, turns
 `usePreemptive` on in `httpConfiguration`, and declares `Get=true`.
 
+Two methods to override if your provider needs another server:
+
+```java
+protected HttpHandler createRepositoryHandler(File repositoryDirectory);
+protected SSLContext getServerSslContext() throws Exception;
+```
+
+`createRepositoryHandler` returns a `com.sun.net.httpserver.HttpHandler` for every request to the
+test repository except `PUT`; `WebDavWagonTest` uses it for `MKCOL` and `PROPFIND`.
+`getServerSslContext` turns on TLS for the test servers; `createSslContext(File, String)` creates the
+context from a JKS file, as in `HttpsWagonTest`.
+
+The methods which use Jetty types are deprecated, because Wagon 4 does not have them.
+
 `verifyWagonExceptionMessage(Exception, int statusCode, String url, String reasonPhrase)`
 is available to assert that your exception messages carry the URL, status code and
 reason phrase the way `HttpMessageUtils` formats them.

@@ -18,9 +18,9 @@
  */
 package org.apache.maven.wagon.providers.webdav;
 
-import org.eclipse.jetty.server.Server;
-import org.eclipse.jetty.server.ServerConnector;
-import org.eclipse.jetty.util.ssl.SslContextFactory;
+import javax.net.ssl.SSLContext;
+
+import java.io.File;
 
 /**
  * WebDAV Wagon Test
@@ -33,21 +33,10 @@ public class WebDavsWagonTest extends WebDavWagonTest {
         return "davs";
     }
 
-    protected ServerConnector addConnector(Server server) {
-        System.setProperty(
-                "javax.net.ssl.trustStore",
-                getTestFile("src/test/resources/ssl/keystore").getAbsolutePath());
-
-        SslContextFactory sslContextFactory = new SslContextFactory();
-        sslContextFactory.setKeyStorePath(getTestPath("src/test/resources/ssl/keystore"));
-        sslContextFactory.setKeyStorePassword("wagonhttp");
-        sslContextFactory.setKeyManagerPassword("wagonhttp");
-        sslContextFactory.setTrustStorePath(getTestPath("src/test/resources/ssl/keystore"));
-        sslContextFactory.setTrustStorePassword("wagonhttp");
-
-        ServerConnector serverConnector = new ServerConnector(server, sslContextFactory);
-        serverConnector.setHost("localhost");
-        server.addConnector(serverConnector);
-        return serverConnector;
+    @Override
+    protected SSLContext getServerSslContext() throws Exception {
+        File keystore = getTestFile("src/test/resources/ssl/keystore");
+        System.setProperty("javax.net.ssl.trustStore", keystore.getAbsolutePath());
+        return createSslContext(keystore, "wagonhttp");
     }
 }

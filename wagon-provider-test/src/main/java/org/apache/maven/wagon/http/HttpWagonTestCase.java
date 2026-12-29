@@ -18,6 +18,8 @@
  */
 package org.apache.maven.wagon.http;
 
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
 import javax.servlet.ServletException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -30,9 +32,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -40,10 +47,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.GZIPOutputStream;
 
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import org.apache.maven.wagon.FileTestUtils;
 import org.apache.maven.wagon.ResourceDoesNotExistException;
 import org.apache.maven.wagon.StreamingWagon;
@@ -79,6 +91,7 @@ import org.eclipse.jetty.servlet.ServletHolder;
 import org.eclipse.jetty.util.IO;
 import org.eclipse.jetty.util.security.Constraint;
 import org.eclipse.jetty.util.security.Password;
+import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -98,6 +111,11 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     private Server server;
     private ServerConnector connector;
 
+    // instead of Jetty, if createRepositoryHandler() returns a handler
+    private HttpServer repositoryServer;
+
+    /** @deprecated Wagon 4 does not use Jetty. */
+    @Deprecated
     protected int getLocalPort(Server server) {
         Connector connector = server.getConnectors()[0];
         return ((ServerConnector) connector).getLocalPort();
@@ -116,6 +134,12 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
+        HttpHandler repositoryHandler = createRepositoryHandler(repositoryDirectory);
+        if (repositoryHandler != null) {
+            repositoryServer = startRepositoryServer(repositoryDirectory, repositoryHandler);
+            return;
+        }
+
         server = new Server();
         connector = addConnector(server);
 
@@ -130,13 +154,101 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         server.start();
     }
 
+    private HttpServer startRepositoryServer(File repositoryDirectory, HttpHandler handler) throws Exception {
+        SSLContext sslContext = getServerSslContext();
+        InetSocketAddress address = new InetSocketAddress("localhost", 0);
+        HttpServer httpServer;
+        if (sslContext == null) {
+            httpServer = HttpServer.create(address, 0);
+        } else {
+            HttpsServer httpsServer = HttpsServer.create(address, 0);
+            httpsServer.setHttpsConfigurator(new HttpsConfigurator(sslContext));
+            httpServer = httpsServer;
+        }
+        httpServer.createContext("/", exchange -> {
+            if (!"PUT".equals(exchange.getRequestMethod())) {
+                handler.handle(exchange);
+                return;
+            }
+            File file = new File(repositoryDirectory, exchange.getRequestURI().getPath());
+            file.getParentFile().mkdirs();
+            Files.copy(exchange.getRequestBody(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            // the server of JDK 8 can drop a connection that is used again after a response without a body
+            exchange.getResponseHeaders().set("Connection", "close");
+            exchange.sendResponseHeaders(HttpURLConnection.HTTP_CREATED, -1);
+            exchange.close();
+        });
+        // the default executor handles one request at a time, on the thread that accepts the connections
+        httpServer.setExecutor(Executors.newCachedThreadPool(task -> {
+            Thread thread = new Thread(task, "test-http-server");
+            thread.setDaemon(true);
+            return thread;
+        }));
+        httpServer.start();
+        return httpServer;
+    }
+
     protected final int getTestRepositoryPort() {
+        if (repositoryServer != null) {
+            return repositoryServer.getAddress().getPort();
+        }
         if (server == null) {
             return 0;
         }
         return connector.getLocalPort();
     }
 
+    /**
+     * Creates the handler of the test repository. It answers every request except {@code PUT}, which stores the body
+     * below the directory of the repository. A server with this handler does not use {@link #addConnector(Server)}, so
+     * TLS needs {@link #getServerSslContext()}.
+     *
+     * @param repositoryDirectory the directory with the files of the repository
+     * @return the handler, or {@code null} to use {@link #createContext(Server, File)}, which is the default; in
+     *     Wagon 4, the default is a handler that sends the files and lists the directories
+     * @since 3.6.0
+     */
+    protected HttpHandler createRepositoryHandler(File repositoryDirectory) {
+        return null;
+    }
+
+    /**
+     * Returns the TLS configuration of the test servers.
+     *
+     * @return {@code null} for servers without TLS, which is the default
+     * @throws Exception if the configuration cannot be created
+     * @see #createSslContext(File, String)
+     * @since 3.6.0
+     */
+    protected SSLContext getServerSslContext() throws Exception {
+        return null;
+    }
+
+    /**
+     * Creates a TLS configuration for {@link #getServerSslContext()}.
+     *
+     * @param keystore a JKS file with the certificate and the private key of the server
+     * @param password the password of the file and of the key
+     * @return the TLS configuration
+     * @throws IOException if the file cannot be read
+     * @throws GeneralSecurityException if the key cannot be used
+     * @since 3.6.0
+     */
+    protected static SSLContext createSslContext(File keystore, String password)
+            throws IOException, GeneralSecurityException {
+        KeyStore keyStore = KeyStore.getInstance("JKS");
+        try (InputStream in = Files.newInputStream(keystore.toPath())) {
+            keyStore.load(in, password.toCharArray());
+        }
+        KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        factory.init(keyStore, password.toCharArray());
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(factory.getKeyManagers(), null, null);
+        return context;
+    }
+
+    /** @deprecated Override {@link #createRepositoryHandler(File)}, which Wagon 4 has too. */
+    @Deprecated
     protected ServletContextHandler createContext(Server server, File repositoryDirectory) throws IOException {
         ServletContextHandler root = new ServletContextHandler(ServletContextHandler.SESSIONS);
         root.setResourceBase(repositoryDirectory.getAbsolutePath());
@@ -146,6 +258,11 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     }
 
     protected void tearDownWagonTestingFixtures() throws Exception {
+        if (repositoryServer != null) {
+            repositoryServer.stop(0);
+            repositoryServer = null;
+            return;
+        }
         server.stop();
     }
 
@@ -253,14 +370,30 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
     protected abstract void setHttpConfiguration(StreamingWagon wagon, Properties headers, Properties params);
 
+    /** @deprecated Override {@link #getServerSslContext()} for a server with TLS, which Wagon 4 has too. */
+    @Deprecated
     protected ServerConnector addConnector(Server server) {
-        ServerConnector serverConnector =
-                new ServerConnector(server, new HttpConnectionFactory(new HttpConfiguration()));
+        SSLContext sslContext;
+        try {
+            sslContext = getServerSslContext();
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot create the TLS configuration", e);
+        }
+        ServerConnector serverConnector;
+        if (sslContext == null) {
+            serverConnector = new ServerConnector(server, new HttpConnectionFactory(new HttpConfiguration()));
+        } else {
+            SslContextFactory.Server sslContextFactory = new SslContextFactory.Server();
+            sslContextFactory.setSslContext(sslContext);
+            serverConnector = new ServerConnector(server, sslContextFactory);
+        }
         serverConnector.setHost("localhost");
         server.addConnector(serverConnector);
         return serverConnector;
     }
 
+    /** @deprecated Wagon 4 does not use Jetty. */
+    @Deprecated
     protected String getRepositoryUrl(Server server) {
         int localPort = getLocalPort(server);
         return getProtocol() + "://localhost:" + localPort;

@@ -85,6 +85,9 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
 - **Preparing HTTP TCK tests for Wagon 4.** Wagon 4 does not use Jetty in `wagon-tck-http`. Replace
   `ServerFixture.addServlet()` with `addHandler()`, which takes a `com.sun.net.httpserver.HttpHandler` and works in both
   versions. The handler has to close the `HttpExchange`. The members which are gone in Wagon 4 are deprecated.
+- **Preparing `HttpWagonTestCase` tests for Wagon 4.** Wagon 4 does not use Jetty in `wagon-provider-test`. Override
+  `createRepositoryHandler()` instead of `createContext()`, and `getServerSslContext()` instead of `addConnector()`.
+  They use types of the JDK and work in both versions. The methods which are gone in Wagon 4 are deprecated.
 - **Custom providers.** Downloads to a stream no longer pass through the deprecated `getTransfer` method with an `int`
   size limit. A provider which overrides it needs to override the one with a `long` limit.
 - **FTP** transfers fail when the server reports an error at the end or never confirms the transfer. They were reported
