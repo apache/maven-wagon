@@ -131,6 +131,8 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
         private boolean repeatable;
 
+        private boolean streamRead;
+
         private WagonHttpEntity(final InputStream stream, final Resource resource, final Wagon wagon, final File source)
                 throws TransferFailedException {
             if (source != null) {
@@ -173,6 +175,10 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
             return repeatable;
         }
 
+        private boolean canBeSent() {
+            return repeatable || !streamRead;
+        }
+
         public void writeTo(final OutputStream output) throws IOException {
             if (output == null) {
                 throw new NullPointerException("output cannot be null");
@@ -181,6 +187,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                     new TransferEvent(wagon, resource, TransferEvent.TRANSFER_PROGRESS, TransferEvent.REQUEST_PUT);
             transferEvent.setTimestamp(System.currentTimeMillis());
 
+            streamRead = this.source == null;
             try (ReadableByteChannel input = (this.source != null)
                     ? new RandomAccessFile(this.source, "r").getChannel()
                     : Channels.newChannel(stream)) {
@@ -644,7 +651,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         put(resource, source, new WagonHttpEntity(stream, resource, this, source));
     }
 
-    private void put(Resource resource, File source, HttpEntity httpEntity)
+    private void put(Resource resource, File source, WagonHttpEntity httpEntity)
             throws TransferFailedException, AuthorizationException, ResourceDoesNotExistException {
         put(resource, source, httpEntity, buildUrl(resource));
     }
@@ -669,12 +676,12 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         return EncodingUtil.encodeURLToString(getRepository().getUrl(), resourceName);
     }
 
-    private void put(Resource resource, File source, HttpEntity httpEntity, String url)
+    private void put(Resource resource, File source, WagonHttpEntity httpEntity, String url)
             throws TransferFailedException, AuthorizationException, ResourceDoesNotExistException {
         put(getInitialBackoffSeconds(), resource, source, httpEntity, url);
     }
 
-    private void put(int wait, Resource resource, File source, HttpEntity httpEntity, String url)
+    private void put(int wait, Resource resource, File source, WagonHttpEntity httpEntity, String url)
             throws TransferFailedException, AuthorizationException, ResourceDoesNotExistException {
 
         // Parent directories need to be created before posting
@@ -733,9 +740,12 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                                 getProxyInfo()));
 
                     case SC_TOO_MANY_REQUESTS:
-                        EntityUtils.consumeQuietly(response.getEntity());
-                        put(backoff(wait, url), resource, source, httpEntity, url);
-                        return;
+                        if (httpEntity.canBeSent()) {
+                            EntityUtils.consumeQuietly(response.getEntity());
+                            put(backoff(wait, url), resource, source, httpEntity, url);
+                            return;
+                        }
+                    // fall through, another request would have an empty body
                     // add more entries here
                     default:
                         EntityUtils.consumeQuietly(response.getEntity());
