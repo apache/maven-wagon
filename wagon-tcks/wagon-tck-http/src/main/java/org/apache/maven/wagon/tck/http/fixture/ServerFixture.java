@@ -18,41 +18,45 @@
  */
 package org.apache.maven.wagon.tck.http.fixture;
 
-import javax.servlet.Filter;
-import javax.servlet.Servlet;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-import org.eclipse.jetty.security.ConstraintMapping;
-import org.eclipse.jetty.security.ConstraintSecurityHandler;
-import org.eclipse.jetty.security.HashLoginService;
-import org.eclipse.jetty.security.UserStore;
-import org.eclipse.jetty.security.authentication.BasicAuthenticator;
-import org.eclipse.jetty.server.Handler;
-import org.eclipse.jetty.server.Server;
-import org.eclipse.jetty.server.ServerConnector;
-import org.eclipse.jetty.server.handler.DefaultHandler;
-import org.eclipse.jetty.server.handler.HandlerCollection;
-import org.eclipse.jetty.server.session.SessionHandler;
-import org.eclipse.jetty.servlet.FilterHolder;
-import org.eclipse.jetty.servlet.FilterMapping;
-import org.eclipse.jetty.servlet.ServletHolder;
-import org.eclipse.jetty.util.security.Constraint;
-import org.eclipse.jetty.util.security.Password;
-import org.eclipse.jetty.util.ssl.SslContextFactory;
-import org.eclipse.jetty.webapp.WebAppContext;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import static org.apache.maven.wagon.tck.http.util.TestUtil.getResource;
 
 /**
- *
+ * An HTTP or HTTPS server with the files of {@link #SERVER_ROOT_RESOURCE_PATH}. The files below {@code /protected} need
+ * the credentials of a user added with {@link #addUser(String, String)}.
  */
 public class ServerFixture {
-    private static Logger logger = LoggerFactory.getLogger(ServerFixture.class);
+    private static final Logger LOGGER = LoggerFactory.getLogger(ServerFixture.class);
 
     public static final String SERVER_ROOT_RESOURCE_PATH = "default-server-root";
 
@@ -64,131 +68,178 @@ public class ServerFixture {
 
     public static final String SERVER_HOST = "localhost";
 
-    private final Server server;
-    private ServerConnector serverConnector;
+    private static final String PROTECTED_PATH = "/protected";
 
-    private final WebAppContext webappContext;
+    private static final HttpHandler NOT_FOUND = new ErrorCodeHandler(HttpURLConnection.HTTP_NOT_FOUND, "Not Found");
 
-    private final HashLoginService loginService;
-    private final UserStore userStore;
+    private final Path root;
 
-    private final ConstraintSecurityHandler securityHandler;
+    private final SSLContext sslContext;
 
-    private int filterCount = 0;
+    private final Map<String, HttpHandler> handlers = new ConcurrentHashMap<>();
+
+    private final Map<String, String> authorizations = new ConcurrentHashMap<>();
+
+    private HttpServer server;
+
+    private ExecutorService executor;
 
     private int httpPort;
 
     public ServerFixture(final boolean ssl) throws URISyntaxException, IOException {
-        server = new Server();
-        if (ssl) {
-            String keystore = getResource(SERVER_SSL_KEYSTORE_RESOURCE_PATH).getAbsolutePath();
+        root = getResource(SERVER_ROOT_RESOURCE_PATH).toPath();
+        LOGGER.info("docroot: {}", root);
+        sslContext = ssl ? createSslContext() : null;
+    }
 
-            LoggerFactory.getLogger(ServerFixture.class).info("TCK Keystore path: " + keystore);
-            System.setProperty("javax.net.ssl.keyStore", keystore);
-            System.setProperty("javax.net.ssl.trustStore", keystore);
+    private static SSLContext createSslContext() throws URISyntaxException, IOException {
+        File keystore = getResource(SERVER_SSL_KEYSTORE_RESOURCE_PATH);
+        LOGGER.info("TCK Keystore path: {}", keystore);
+        System.setProperty("javax.net.ssl.keyStore", keystore.getAbsolutePath());
+        System.setProperty("javax.net.ssl.trustStore", keystore.getAbsolutePath());
 
-            SslContextFactory sslContextFactory = new SslContextFactory();
-            sslContextFactory.setKeyStorePath(keystore);
-            sslContextFactory.setKeyStorePassword(SERVER_SSL_KEYSTORE_PASSWORD);
-            sslContextFactory.setKeyManagerPassword(SERVER_SSL_KEYSTORE_PASSWORD);
-            serverConnector = new ServerConnector(server, sslContextFactory);
-            serverConnector.setHost("localhost");
-            server.addConnector(serverConnector);
+        char[] password = SERVER_SSL_KEYSTORE_PASSWORD.toCharArray();
+        try (InputStream in = Files.newInputStream(keystore.toPath())) {
+            KeyStore keyStore = KeyStore.getInstance("JKS");
+            keyStore.load(in, password);
+            KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            factory.init(keyStore, password);
+            SSLContext context = SSLContext.getInstance("TLS");
+            context.init(factory.getKeyManagers(), null, null);
+            return context;
+        } catch (GeneralSecurityException e) {
+            throw new IOException("Cannot use the keystore " + keystore, e);
+        }
+    }
+
+    private static boolean isBelow(final String requested, final String path) {
+        return requested.equals(path) || requested.startsWith(path + "/");
+    }
+
+    private void handle(final HttpExchange exchange) throws IOException {
+        String requested = exchange.getRequestURI().getPath();
+        if (isBelow(requested, PROTECTED_PATH) && !isAuthorized(exchange)) {
+            exchange.getResponseHeaders().set("WWW-Authenticate", "Basic realm=\"Test Server\"");
+            sendWithoutBody(exchange, HttpURLConnection.HTTP_UNAUTHORIZED);
         } else {
-            serverConnector = new ServerConnector(server);
-            serverConnector.setHost("localhost");
-            // connector.setPort( port );
-            server.addConnector(serverConnector);
+            findHandler(requested).handle(exchange);
+        }
+    }
+
+    /**
+     * Matches whole segments of a path. Before Java 27, the server of the JDK uses the handler for {@code /path} for
+     * {@code /path.txt} too.
+     */
+    private HttpHandler findHandler(final String requested) {
+        return handlers.entrySet().stream()
+                .filter(entry -> isBelow(requested, entry.getKey()))
+                .max(Comparator.comparingInt(entry -> entry.getKey().length()))
+                .map(Map.Entry::getValue)
+                .orElse(this::sendFile);
+    }
+
+    private boolean isAuthorized(final HttpExchange exchange) {
+        String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+        return authorization != null && authorizations.containsValue(authorization);
+    }
+
+    private void sendFile(final HttpExchange exchange) throws IOException {
+        String method = exchange.getRequestMethod();
+        if (!"GET".equals(method) && !"HEAD".equals(method)) {
+            exchange.getResponseHeaders().set("Allow", "GET, HEAD");
+            sendWithoutBody(exchange, HttpURLConnection.HTTP_BAD_METHOD);
+            return;
         }
 
-        Constraint constraint = new Constraint();
-        constraint.setName(Constraint.__BASIC_AUTH);
+        Path file =
+                root.resolve(exchange.getRequestURI().getPath().substring(1)).normalize();
+        if (!file.startsWith(root) || !Files.isRegularFile(file)) {
+            NOT_FOUND.handle(exchange);
+            return;
+        }
 
-        constraint.setRoles(new String[] {"allowed"});
-        constraint.setAuthenticate(true);
-
-        ConstraintMapping cm = new ConstraintMapping();
-        cm.setConstraint(constraint);
-        cm.setPathSpec("/protected/*");
-
-        securityHandler = new ConstraintSecurityHandler();
-
-        loginService = new HashLoginService("Test Server");
-        userStore = new UserStore();
-        loginService.setUserStore(userStore);
-
-        securityHandler.setLoginService(loginService);
-        securityHandler.setConstraintMappings(new ConstraintMapping[] {cm});
-        securityHandler.setAuthenticator(new BasicAuthenticator());
-
-        webappContext = new WebAppContext();
-        webappContext.setContextPath("/");
-
-        File base = getResource(SERVER_ROOT_RESOURCE_PATH);
-        logger.info("docroot: " + base);
-        webappContext.setWar(base.getAbsolutePath());
-        webappContext.setHandler(securityHandler);
-
-        SessionHandler sessionHandler = webappContext.getSessionHandler();
-        sessionHandler.setUsingCookies(false);
-
-        HandlerCollection handlers = new HandlerCollection();
-        handlers.setHandlers(new Handler[] {webappContext, new DefaultHandler()});
-
-        server.setHandler(handlers);
+        byte[] content = Files.readAllBytes(file);
+        exchange.getResponseHeaders()
+                .set(
+                        "Last-Modified",
+                        DateTimeFormatter.RFC_1123_DATE_TIME.format(
+                                Files.getLastModifiedTime(file).toInstant().atOffset(ZoneOffset.UTC)));
+        if ("HEAD".equals(method)) {
+            exchange.getResponseHeaders().set("Content-Length", Integer.toString(content.length));
+            sendWithoutBody(exchange, HttpURLConnection.HTTP_OK);
+        } else if (content.length == 0) {
+            // a length of 0 would announce content of unknown length
+            sendWithoutBody(exchange, HttpURLConnection.HTTP_OK);
+        } else {
+            exchange.sendResponseHeaders(HttpURLConnection.HTTP_OK, content.length);
+            exchange.getResponseBody().write(content);
+            exchange.close();
+        }
     }
 
-    public void addFilter(final String pathSpec, final Filter filter) {
-        String name = "filter" + filterCount++;
-
-        FilterMapping fm = new FilterMapping();
-        fm.setPathSpec(pathSpec);
-        fm.setFilterName(name);
-
-        FilterHolder fh = new FilterHolder(filter);
-        fh.setName(name);
-
-        webappContext.getServletHandler().addFilter(fh, fm);
+    private static void sendWithoutBody(final HttpExchange exchange, final int code) throws IOException {
+        InputStream request = exchange.getRequestBody();
+        while (request.read() >= 0) {
+            // the client can fail to read the response if the server closes the connection earlier
+        }
+        // the server of Java 8 can drop a persistent connection after a response without a body
+        exchange.getResponseHeaders().set("Connection", "close");
+        exchange.sendResponseHeaders(code, -1);
+        exchange.close();
     }
 
-    public void addServlet(final String pathSpec, final Servlet servlet) {
-        webappContext.getServletHandler().addServletWithMapping(new ServletHolder(servlet), pathSpec);
+    /**
+     * Uses a handler instead of the files for a path and everything below it. Below {@code /protected}, the handler
+     * receives only requests with the credentials of a user.
+     *
+     * @param path the path, which starts with a slash and is not the root
+     * @param handler the handler, which has to send the response and to close the exchange before it returns
+     */
+    public void addHandler(final String path, final HttpHandler handler) {
+        String prefix = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        if (!prefix.startsWith("/")) {
+            throw new IllegalArgumentException("Not a path below the root: " + path);
+        }
+        handlers.put(prefix, handler);
+        if (server != null) {
+            server.createContext(prefix, this::handle);
+        }
     }
 
     public void addUser(final String user, final String password) {
-        userStore.addUser(user, new Password(password), new String[] {"allowed"});
-    }
-
-    public Server getServer() {
-        return server;
-    }
-
-    public WebAppContext getWebappContext() {
-        return webappContext;
+        byte[] credentials = (user + ":" + password).getBytes(StandardCharsets.UTF_8);
+        authorizations.put(user, "Basic " + Base64.getEncoder().encodeToString(credentials));
     }
 
     public void stop() throws Exception {
         if (server != null) {
-            server.stop();
+            server.stop(0);
+            server = null;
+            executor.shutdownNow();
         }
     }
 
     public void start() throws Exception {
-        if (server.isStarted() || server.isRunning()) {
+        if (server != null) {
             return;
         }
+
+        InetSocketAddress address = new InetSocketAddress(SERVER_HOST, 0);
+        if (sslContext == null) {
+            server = HttpServer.create(address, 0);
+        } else {
+            HttpsServer httpsServer = HttpsServer.create(address, 0);
+            httpsServer.setHttpsConfigurator(new HttpsConfigurator(sslContext));
+            server = httpsServer;
+        }
+        // a handler can block, and other requests have to be answered meanwhile
+        executor = Executors.newCachedThreadPool();
+        server.setExecutor(executor);
+        server.createContext("/", this::handle);
+        // for HttpExchange.getHttpContext()
+        handlers.keySet().forEach(path -> server.createContext(path, this::handle));
         server.start();
-
-        int total = 0;
-        while (total < 3 * 1000 && !server.isStarted()) {
-            server.wait(10);
-            total += 10;
-        }
-
-        if (!server.isStarted()) {
-            throw new IllegalStateException("Server didn't start in: " + total + "ms.");
-        }
-        this.httpPort = serverConnector.getLocalPort();
+        httpPort = server.getAddress().getPort();
     }
 
     public int getHttpPort() {

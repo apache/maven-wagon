@@ -18,11 +18,9 @@
  */
 package org.apache.maven.wagon.tck.http;
 
-import javax.servlet.Servlet;
-import javax.servlet.http.HttpServletResponse;
-
 import java.io.File;
 import java.io.IOException;
+import java.net.HttpURLConnection;
 
 import org.apache.maven.wagon.ConnectionException;
 import org.apache.maven.wagon.ResourceDoesNotExistException;
@@ -32,12 +30,10 @@ import org.apache.maven.wagon.authentication.AuthenticationException;
 import org.apache.maven.wagon.authentication.AuthenticationInfo;
 import org.apache.maven.wagon.authorization.AuthorizationException;
 import org.apache.maven.wagon.proxy.ProxyInfo;
-import org.apache.maven.wagon.tck.http.fixture.ErrorCodeServlet;
-import org.apache.maven.wagon.tck.http.fixture.LatencyServlet;
-import org.apache.maven.wagon.tck.http.fixture.ProxyConnectionVerifierFilter;
-import org.apache.maven.wagon.tck.http.fixture.RedirectionServlet;
+import org.apache.maven.wagon.tck.http.fixture.ErrorCodeHandler;
+import org.apache.maven.wagon.tck.http.fixture.LatencyHandler;
+import org.apache.maven.wagon.tck.http.fixture.RedirectionHandler;
 import org.apache.maven.wagon.tck.http.fixture.ServerFixture;
-import org.apache.maven.wagon.tck.http.fixture.ServletExceptionServlet;
 import org.apache.maven.wagon.tck.http.util.ValueHolder;
 import org.codehaus.plexus.component.configurator.ComponentConfigurationException;
 import org.junit.jupiter.api.Disabled;
@@ -69,8 +65,6 @@ public class GetWagonTests extends HttpWagonTests {
     public void proxied()
             throws ConnectionException, AuthenticationException, ComponentConfigurationException, IOException,
                     TransferFailedException, ResourceDoesNotExistException, AuthorizationException {
-        getServerFixture().addFilter("*", new ProxyConnectionVerifierFilter());
-
         ProxyInfo info = newProxyInfo();
         if (!initTest(null, info)) {
             return;
@@ -87,7 +81,7 @@ public class GetWagonTests extends HttpWagonTests {
     public void highLatencyHighTimeout()
             throws ConnectionException, AuthenticationException, ComponentConfigurationException, IOException,
                     TransferFailedException, ResourceDoesNotExistException, AuthorizationException {
-        getServerFixture().addServlet("/slow/*", new LatencyServlet(TWO_SECONDS));
+        getServerFixture().addHandler("/slow", new LatencyHandler(TWO_SECONDS));
         testSuccessfulGet("slow/large.txt", "large.txt");
     }
 
@@ -95,8 +89,7 @@ public class GetWagonTests extends HttpWagonTests {
     public void highLatencyLowTimeout()
             throws ConnectionException, AuthenticationException, ComponentConfigurationException, IOException,
                     TransferFailedException, ResourceDoesNotExistException, AuthorizationException {
-        Servlet servlet = new LatencyServlet(TWO_SECONDS);
-        getServerFixture().addServlet("/slow/*", servlet);
+        getServerFixture().addHandler("/slow", new LatencyHandler(TWO_SECONDS));
         testSuccessfulGet("slow/large.txt", "large.txt");
     }
 
@@ -112,10 +105,10 @@ public class GetWagonTests extends HttpWagonTests {
 
         Runnable r = new Runnable() {
             public void run() {
-                Servlet servlet = new LatencyServlet(-1);
-                addNotificationTarget(servlet);
+                LatencyHandler handler = new LatencyHandler(-1);
+                addNotificationTarget(handler);
 
-                getServerFixture().addServlet("/infinite/*", servlet);
+                getServerFixture().addHandler("/infinite", handler);
                 try {
                     if (!initTest(null, null)) {
                         return;
@@ -186,8 +179,7 @@ public class GetWagonTests extends HttpWagonTests {
             throws ConnectionException, AuthenticationException, ComponentConfigurationException, IOException,
                     TransferFailedException, ResourceDoesNotExistException, AuthorizationException {
         getServerFixture()
-                .addServlet(
-                        "/moved.txt", new RedirectionServlet(HttpServletResponse.SC_MOVED_PERMANENTLY, "/base.txt"));
+                .addHandler("/moved.txt", new RedirectionHandler(HttpURLConnection.HTTP_MOVED_PERM, "/base.txt"));
 
         testSuccessfulGet("moved.txt");
     }
@@ -197,8 +189,7 @@ public class GetWagonTests extends HttpWagonTests {
             throws ConnectionException, AuthenticationException, ComponentConfigurationException, IOException,
                     TransferFailedException, ResourceDoesNotExistException, AuthorizationException {
         getServerFixture()
-                .addServlet(
-                        "/moved.txt", new RedirectionServlet(HttpServletResponse.SC_MOVED_TEMPORARILY, "/base.txt"));
+                .addHandler("/moved.txt", new RedirectionHandler(HttpURLConnection.HTTP_MOVED_TEMP, "/base.txt"));
 
         testSuccessfulGet("moved.txt");
     }
@@ -211,9 +202,8 @@ public class GetWagonTests extends HttpWagonTests {
         String targetPath = "/base.txt";
 
         getServerFixture()
-                .addServlet(
-                        "/" + myPath + "/*",
-                        new RedirectionServlet(HttpServletResponse.SC_MOVED_PERMANENTLY, myPath, targetPath, 6));
+                .addHandler(
+                        "/" + myPath, new RedirectionHandler(HttpURLConnection.HTTP_MOVED_PERM, myPath, targetPath, 6));
 
         testSuccessfulGet(myPath);
     }
@@ -226,9 +216,8 @@ public class GetWagonTests extends HttpWagonTests {
         String targetPath = "/base.txt";
 
         getServerFixture()
-                .addServlet(
-                        "/" + myPath + "/*",
-                        new RedirectionServlet(HttpServletResponse.SC_MOVED_TEMPORARILY, myPath, targetPath, 6));
+                .addHandler(
+                        "/" + myPath, new RedirectionHandler(HttpURLConnection.HTTP_MOVED_TEMP, myPath, targetPath, 6));
 
         testSuccessfulGet(myPath);
     }
@@ -241,9 +230,9 @@ public class GetWagonTests extends HttpWagonTests {
         String targetPath = "/base.txt";
 
         getServerFixture()
-                .addServlet(
+                .addHandler(
                         "/" + myPath,
-                        new RedirectionServlet(HttpServletResponse.SC_MOVED_PERMANENTLY, myPath, targetPath, -1));
+                        new RedirectionHandler(HttpURLConnection.HTTP_MOVED_PERM, myPath, targetPath, -1));
 
         try {
             testSuccessfulGet(myPath);
@@ -261,9 +250,9 @@ public class GetWagonTests extends HttpWagonTests {
         String targetPath = "/base.txt";
 
         getServerFixture()
-                .addServlet(
+                .addHandler(
                         "/" + myPath,
-                        new RedirectionServlet(HttpServletResponse.SC_MOVED_TEMPORARILY, myPath, targetPath, -1));
+                        new RedirectionHandler(HttpURLConnection.HTTP_MOVED_TEMP, myPath, targetPath, -1));
 
         try {
             testSuccessfulGet(myPath);
@@ -286,9 +275,9 @@ public class GetWagonTests extends HttpWagonTests {
         String targetPath = "/base.txt";
 
         getServerFixture()
-                .addServlet(
+                .addHandler(
                         "/" + myPath,
-                        new RedirectionServlet(HttpServletResponse.SC_MOVED_PERMANENTLY, myPath, targetPath, -1));
+                        new RedirectionHandler(HttpURLConnection.HTTP_MOVED_PERM, myPath, targetPath, -1));
 
         try {
             testSuccessfulGet(myPath);
@@ -311,9 +300,9 @@ public class GetWagonTests extends HttpWagonTests {
         String targetPath = "/base.txt";
 
         getServerFixture()
-                .addServlet(
+                .addHandler(
                         "/" + myPath,
-                        new RedirectionServlet(HttpServletResponse.SC_MOVED_TEMPORARILY, myPath, targetPath, -1));
+                        new RedirectionHandler(HttpURLConnection.HTTP_MOVED_TEMP, myPath, targetPath, -1));
 
         try {
             testSuccessfulGet(myPath);
@@ -344,14 +333,14 @@ public class GetWagonTests extends HttpWagonTests {
     public void error()
             throws ConnectionException, AuthenticationException, ComponentConfigurationException, IOException,
                     AuthorizationException, ResourceDoesNotExistException {
-        testErrorHandling(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        testErrorHandling(HttpURLConnection.HTTP_INTERNAL_ERROR);
     }
 
     @Test
     public void proxyTimeout()
             throws ConnectionException, AuthenticationException, ComponentConfigurationException, IOException,
                     AuthorizationException, ResourceDoesNotExistException {
-        testErrorHandling(HttpServletResponse.SC_GATEWAY_TIMEOUT);
+        testErrorHandling(HttpURLConnection.HTTP_GATEWAY_TIMEOUT);
     }
 
     @Test
@@ -365,7 +354,7 @@ public class GetWagonTests extends HttpWagonTests {
         getServerFixture().addUser(info.getUserName(), "password");
 
         getServerFixture()
-                .addServlet("/403.txt", new ErrorCodeServlet(HttpServletResponse.SC_FORBIDDEN, "Expected 403"));
+                .addHandler("/403.txt", new ErrorCodeHandler(HttpURLConnection.HTTP_FORBIDDEN, "Expected 403"));
 
         testAuthFailure("403.txt", info);
     }
@@ -455,11 +444,7 @@ public class GetWagonTests extends HttpWagonTests {
     protected void testErrorHandling(final int code)
             throws ConnectionException, AuthenticationException, ComponentConfigurationException, IOException,
                     AuthorizationException, ResourceDoesNotExistException {
-        if (code == HttpServletResponse.SC_INTERNAL_SERVER_ERROR) {
-            getServerFixture().addServlet("/" + code + ".txt", new ServletExceptionServlet("Expected " + code));
-        } else {
-            getServerFixture().addServlet("/" + code + ".txt", new ErrorCodeServlet(code, "Expected " + code));
-        }
+        getServerFixture().addHandler("/" + code + ".txt", new ErrorCodeHandler(code, "Expected " + code));
 
         if (!initTest(null, null)) {
             return;

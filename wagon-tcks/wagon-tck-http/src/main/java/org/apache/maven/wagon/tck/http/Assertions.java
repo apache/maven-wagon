@@ -18,11 +18,11 @@
  */
 package org.apache.maven.wagon.tck.http;
 
-import javax.servlet.http.HttpServletResponse;
-
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.nio.file.Files;
 
 import org.apache.maven.wagon.ResourceDoesNotExistException;
@@ -30,7 +30,6 @@ import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.WagonException;
 import org.apache.maven.wagon.authorization.AuthorizationException;
 import org.apache.maven.wagon.proxy.ProxyInfo;
-import org.eclipse.jetty.util.IO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -62,7 +61,16 @@ public final class Assertions {
 
         ClassLoader cloader = Thread.currentThread().getContextClassLoader();
         try (InputStream stream = cloader.getResourceAsStream(url)) {
-            return stream == null ? null : IO.toString(stream);
+            if (stream == null) {
+                return null;
+            }
+            ByteArrayOutputStream content = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = stream.read(buffer)) > -1) {
+                content.write(buffer, 0, read);
+            }
+            return content.toString();
         }
     }
 
@@ -95,7 +103,7 @@ public final class Assertions {
             }
 
             switch (forStatusCode) {
-                case HttpServletResponse.SC_NOT_FOUND:
+                case HttpURLConnection.HTTP_NOT_FOUND:
                     // TODO: add test for 410: Gone?
                     assertTrue(
                             e instanceof ResourceDoesNotExistException,
@@ -109,7 +117,7 @@ public final class Assertions {
                             assertMessageForBadMessage);
                     break;
 
-                case HttpServletResponse.SC_UNAUTHORIZED:
+                case HttpURLConnection.HTTP_UNAUTHORIZED:
                     // FIXME assumes Wagon.get()/put() returning 401 instead of Wagon.connect()
                     assertTrue(
                             e instanceof AuthorizationException,
@@ -125,7 +133,7 @@ public final class Assertions {
                             assertMessageForBadMessage);
                     break;
 
-                case HttpServletResponse.SC_PROXY_AUTHENTICATION_REQUIRED:
+                case HttpURLConnection.HTTP_PROXY_AUTH:
                     assertTrue(
                             e instanceof AuthorizationException,
                             "407 Proxy authentication required should throw AuthorizationException");
@@ -138,7 +146,7 @@ public final class Assertions {
                             assertMessageForBadMessage);
                     break;
 
-                case HttpServletResponse.SC_FORBIDDEN:
+                case HttpURLConnection.HTTP_FORBIDDEN:
                     assertTrue(
                             e instanceof AuthorizationException, "403 Forbidden should throw AuthorizationException");
                     reasonPhrase = (forReasonPhrase == null || forReasonPhrase.isEmpty())
@@ -165,7 +173,7 @@ public final class Assertions {
                     if (forStatusCode != NO_RESPONSE_STATUS_CODE) {
 
                         assertTrue(
-                                forStatusCode >= HttpServletResponse.SC_BAD_REQUEST,
+                                forStatusCode >= HttpURLConnection.HTTP_BAD_REQUEST,
                                 "if there was a response status line, the status code should be >= 400");
 
                         if (e.getMessage().length() > ("transfer failed for " + forUrl).length()) {

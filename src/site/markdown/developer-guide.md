@@ -320,14 +320,12 @@ individual use cases unsupported rather than failing them.
 - `HttpsGetWagonTests extends GetWagonTests` — the same tests with `isSsl()` true.
 - `WagonTestCaseConfigurator` — a Plexus component that names the wagon under test and
   carries per-use-case configuration.
-- `fixture/ServerFixture` — an embedded Jetty with a webapp rooted at the
-  `default-server-root` classpath resource, HTTP Basic authentication on
-  `/protected/*` via a `HashLoginService`, an ephemeral port, and optional TLS from
-  the `ssl/keystore` resource (password `wagonhttp`). `addServlet`, `addFilter` and
-  `addUser` let a test wire in what it needs.
-- `fixture/*` — the servlets and filters the tests wire in: `LatencyServlet`,
-  `RedirectionServlet`, `ErrorCodeServlet`, `ServletExceptionServlet`,
-  `ProxyAuthenticationFilter`, `ProxyConnectionVerifierFilter`, `AuthSnoopFilter`.
+- `fixture/ServerFixture` — the HTTP server of the JDK with the files of the
+  `default-server-root` classpath resource, HTTP Basic authentication below
+  `/protected`, an ephemeral port, and optional TLS from the `ssl/keystore` resource
+  (password `wagonhttp`). `addHandler` and `addUser` let a test wire in what it needs.
+- `fixture/*` — the handlers the tests wire in: `LatencyHandler`, `RedirectionHandler`
+  and `ErrorCodeHandler`.
 - `Assertions` — `assertFileContentsFromResource(...)` compares a downloaded file
   against a classpath resource, and `assertWagonExceptionMessage(...)` checks that an
   exception message carries the expected URL, status code and reason phrase.
@@ -456,7 +454,7 @@ On Windows, `wagon-ssh` always skips the same tests as the default build.
 `TestPublickeyAuthenticator`, `TestData`, plus test key pairs under
 `src/main/resources/ssh-keys`.
 
-**HTTP.** No profile is needed. The tests and the TCK start their own Jetty on an
+**HTTP.** No profile is needed. The tests and the TCK start their own server on an
 ephemeral port.
 
 There is no `run-its` profile in this repository.
