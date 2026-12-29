@@ -18,21 +18,14 @@
  */
 package org.apache.maven.wagon.providers.webdav;
 
-import javax.servlet.ServletException;
-import javax.servlet.ServletRequest;
-import javax.servlet.ServletResponse;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletRequestWrapper;
-import javax.servlet.http.HttpServletResponse;
-
 import java.io.File;
 import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
-import java.nio.file.Files;
 import java.util.List;
 import java.util.Properties;
 
-import it.could.webdav.DAVServlet;
+import com.sun.net.httpserver.HttpHandler;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequest;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.core5.http.HttpException;
@@ -45,9 +38,6 @@ import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.resource.Resource;
 import org.apache.maven.wagon.shared.http.HttpConfiguration;
 import org.apache.maven.wagon.shared.http.HttpMethodConfiguration;
-import org.eclipse.jetty.server.Server;
-import org.eclipse.jetty.servlet.ServletContextHandler;
-import org.eclipse.jetty.servlet.ServletHolder;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -73,47 +63,9 @@ public class WebDavWagonTest extends HttpWagonTestCase {
         return "dav";
     }
 
-    protected ServletContextHandler createContext(Server server, File repositoryDirectory) throws IOException {
-        ServletContextHandler dav = new ServletContextHandler(ServletContextHandler.SESSIONS);
-        ServletHolder davServletHolder = new ServletHolder(new FileClosingDavServlet(repositoryDirectory));
-        davServletHolder.setInitParameter("rootPath", repositoryDirectory.getAbsolutePath());
-        davServletHolder.setInitParameter("xmlOnly", "false");
-        dav.addServlet(davServletHolder, "/*");
-        return dav;
-    }
-
-    /**
-     * Sends files itself, because the GET handler of {@link DAVServlet} never closes the file it reads. Windows cannot
-     * delete the repository while such a file is open.
-     */
-    private static final class FileClosingDavServlet extends DAVServlet {
-        private final File root;
-
-        FileClosingDavServlet(File root) {
-            this.root = root;
-        }
-
-        @Override
-        public void service(ServletRequest request, ServletResponse response) throws ServletException, IOException {
-            HttpServletRequest httpRequest = (HttpServletRequest) request;
-            File file = new File(root, httpRequest.getPathInfo());
-            if (!"GET".equals(httpRequest.getMethod()) || !file.isFile()) {
-                super.service(request, response);
-                return;
-            }
-            // HEAD sets the same status and headers as GET without opening the file.
-            super.service(
-                    new HttpServletRequestWrapper(httpRequest) {
-                        @Override
-                        public String getMethod() {
-                            return "HEAD";
-                        }
-                    },
-                    response);
-            if (((HttpServletResponse) response).getStatus() == HttpServletResponse.SC_OK) {
-                Files.copy(file.toPath(), response.getOutputStream());
-            }
-        }
+    @Override
+    protected HttpHandler createRepositoryHandler(File repositoryDirectory) {
+        return new WebDavHandler(repositoryDirectory);
     }
 
     protected long getExpectedLastModifiedOnGet(Repository repository, Resource resource) {
@@ -431,15 +383,15 @@ public class WebDavWagonTest extends HttpWagonTestCase {
                     sh.handlerRequestResponses.size(),
                     "testPreemptiveAuthenticationGet preemptive=true: expected 1 request, got "
                             + sh.handlerRequestResponses);
-            assertEquals(HttpServletResponse.SC_OK, sh.handlerRequestResponses.get(0).responseCode);
+            assertEquals(HttpURLConnection.HTTP_OK, sh.handlerRequestResponses.get(0).responseCode);
         } else {
             assertEquals(
                     2,
                     sh.handlerRequestResponses.size(),
                     "testPreemptiveAuthenticationGet preemptive=false: expected 2 requests (401,200), got "
                             + sh.handlerRequestResponses);
-            assertEquals(HttpServletResponse.SC_UNAUTHORIZED, sh.handlerRequestResponses.get(0).responseCode);
-            assertEquals(HttpServletResponse.SC_OK, sh.handlerRequestResponses.get(1).responseCode);
+            assertEquals(HttpURLConnection.HTTP_UNAUTHORIZED, sh.handlerRequestResponses.get(0).responseCode);
+            assertEquals(HttpURLConnection.HTTP_OK, sh.handlerRequestResponses.get(1).responseCode);
         }
     }
 
@@ -450,17 +402,17 @@ public class WebDavWagonTest extends HttpWagonTestCase {
                     sh.handlerRequestResponses.size(),
                     "testPreemptiveAuthenticationPut preemptive=true: expected 2 requests (200,201), got "
                             + sh.handlerRequestResponses);
-            assertEquals(HttpServletResponse.SC_OK, sh.handlerRequestResponses.get(0).responseCode);
-            assertEquals(HttpServletResponse.SC_CREATED, sh.handlerRequestResponses.get(1).responseCode);
+            assertEquals(HttpURLConnection.HTTP_OK, sh.handlerRequestResponses.get(0).responseCode);
+            assertEquals(HttpURLConnection.HTTP_CREATED, sh.handlerRequestResponses.get(1).responseCode);
         } else {
             assertEquals(
                     3,
                     sh.handlerRequestResponses.size(),
                     "testPreemptiveAuthenticationPut preemptive=false: expected 3 requests (401,200,201), got "
                             + sh.handlerRequestResponses);
-            assertEquals(HttpServletResponse.SC_UNAUTHORIZED, sh.handlerRequestResponses.get(0).responseCode);
-            assertEquals(HttpServletResponse.SC_OK, sh.handlerRequestResponses.get(1).responseCode);
-            assertEquals(HttpServletResponse.SC_CREATED, sh.handlerRequestResponses.get(2).responseCode);
+            assertEquals(HttpURLConnection.HTTP_UNAUTHORIZED, sh.handlerRequestResponses.get(0).responseCode);
+            assertEquals(HttpURLConnection.HTTP_OK, sh.handlerRequestResponses.get(1).responseCode);
+            assertEquals(HttpURLConnection.HTTP_CREATED, sh.handlerRequestResponses.get(2).responseCode);
         }
     }
 
@@ -474,16 +426,16 @@ public class WebDavWagonTest extends HttpWagonTestCase {
                     sh.handlerRequestResponses.size(),
                     "testPreemptiveAuthentication preemptive=false: expected 2 requests (200,.), got "
                             + sh.handlerRequestResponses);
-            assertEquals(HttpServletResponse.SC_OK, sh.handlerRequestResponses.get(0).responseCode);
+            assertEquals(HttpURLConnection.HTTP_OK, sh.handlerRequestResponses.get(0).responseCode);
         } else {
             assertEquals(
                     3,
                     sh.handlerRequestResponses.size(),
                     "testPreemptiveAuthentication preemptive=false: expected 3 requests (401,200,200), got "
                             + sh.handlerRequestResponses);
-            assertEquals(HttpServletResponse.SC_UNAUTHORIZED, sh.handlerRequestResponses.get(0).responseCode);
-            assertEquals(HttpServletResponse.SC_OK, sh.handlerRequestResponses.get(1).responseCode);
-            assertEquals(HttpServletResponse.SC_OK, sh.handlerRequestResponses.get(2).responseCode);
+            assertEquals(HttpURLConnection.HTTP_UNAUTHORIZED, sh.handlerRequestResponses.get(0).responseCode);
+            assertEquals(HttpURLConnection.HTTP_OK, sh.handlerRequestResponses.get(1).responseCode);
+            assertEquals(HttpURLConnection.HTTP_OK, sh.handlerRequestResponses.get(2).responseCode);
         }
     }
 
@@ -492,13 +444,13 @@ public class WebDavWagonTest extends HttpWagonTestCase {
             RedirectHandler redirectHandler, PutHandler putHandler) {
         assertEquals(1, putHandler.handlerRequestResponses.size(), "found:" + putHandler.handlerRequestResponses);
         assertEquals(
-                HttpServletResponse.SC_CREATED,
+                HttpURLConnection.HTTP_CREATED,
                 putHandler.handlerRequestResponses.get(0).responseCode,
                 "found:" + putHandler.handlerRequestResponses);
         assertEquals(
                 2, redirectHandler.handlerRequestResponses.size(), "found:" + redirectHandler.handlerRequestResponses);
         assertEquals(
-                HttpServletResponse.SC_SEE_OTHER,
+                HttpURLConnection.HTTP_SEE_OTHER,
                 redirectHandler.handlerRequestResponses.get(0).responseCode,
                 "found:" + redirectHandler.handlerRequestResponses);
     }
@@ -511,15 +463,15 @@ public class WebDavWagonTest extends HttpWagonTestCase {
         assertEquals(
                 4, redirectHandler.handlerRequestResponses.size(), "found:" + redirectHandler.handlerRequestResponses);
         assertEquals(
-                HttpServletResponse.SC_SEE_OTHER,
+                HttpURLConnection.HTTP_SEE_OTHER,
                 redirectHandler.handlerRequestResponses.get(0).responseCode,
                 "found:" + redirectHandler.handlerRequestResponses);
         assertEquals(
-                HttpServletResponse.SC_OK,
+                HttpURLConnection.HTTP_OK,
                 redirectHandler.handlerRequestResponses.get(1).responseCode,
                 "found:" + redirectHandler.handlerRequestResponses);
         assertEquals(
-                HttpServletResponse.SC_SEE_OTHER,
+                HttpURLConnection.HTTP_SEE_OTHER,
                 redirectHandler.handlerRequestResponses.get(2).responseCode,
                 "found:" + redirectHandler.handlerRequestResponses);
     }

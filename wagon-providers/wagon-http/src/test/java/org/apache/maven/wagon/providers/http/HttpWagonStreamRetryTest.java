@@ -18,27 +18,24 @@
  */
 package org.apache.maven.wagon.providers.http;
 
-import javax.servlet.http.HttpServlet;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import com.sun.net.httpserver.HttpExchange;
 import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.events.TransferEvent;
 import org.apache.maven.wagon.events.TransferListener;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.shared.http.HttpConfiguration;
 import org.apache.maven.wagon.shared.http.HttpMethodConfiguration;
-import org.eclipse.jetty.servlet.ServletHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,6 +54,8 @@ import static org.mockito.Mockito.verify;
 class HttpWagonStreamRetryTest extends HttpWagonHttpServerTestCase {
     private static final String CONTENT = "content";
 
+    private boolean refused;
+
     private final List<String> bodies = Collections.synchronizedList(new ArrayList<>());
 
     private final TransferListener listener = mock(TransferListener.class);
@@ -70,8 +69,7 @@ class HttpWagonStreamRetryTest extends HttpWagonHttpServerTestCase {
 
     @BeforeEach
     void connect() throws Exception {
-        context.addServlet(new ServletHolder(new RefusingServlet()), "/*");
-        startServer();
+        startServer(this::refuseOnce);
         wagon.setReadTimeout(5000);
         wagon.addTransferListener(listener);
         wagon.connect(new Repository("test", "http://localhost:" + getPort()));
@@ -136,20 +134,14 @@ class HttpWagonStreamRetryTest extends HttpWagonHttpServerTestCase {
         wagon.setHttpConfiguration(configuration);
     }
 
-    private class RefusingServlet extends HttpServlet {
-        private boolean refused;
-
-        @Override
-        protected synchronized void doPut(HttpServletRequest request, HttpServletResponse response) throws IOException {
-            boolean refuse = !refused;
-            refused = true;
-            ByteArrayOutputStream body = new ByteArrayOutputStream();
-            int b;
-            while ((b = request.getInputStream().read()) >= 0) {
-                body.write(b);
-            }
-            bodies.add(body.toString("US-ASCII"));
-            response.setStatus(refuse ? 429 : HttpServletResponse.SC_CREATED);
+    private synchronized void refuseOnce(HttpExchange exchange) throws IOException {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        int b;
+        while ((b = exchange.getRequestBody().read()) >= 0) {
+            body.write(b);
         }
+        bodies.add(body.toString("US-ASCII"));
+        respond(exchange, refused ? HttpURLConnection.HTTP_CREATED : 429);
+        refused = true;
     }
 }

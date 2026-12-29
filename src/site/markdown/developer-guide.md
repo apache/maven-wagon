@@ -220,7 +220,7 @@ the project.
 
 `wagon-provider-test` contains abstract test cases that exercise a provider through
 the public API against a real endpoint that you set up. It is a `compile`-scope
-artifact that drags in JUnit 5, `plexus-testing`, Mockito and Jetty; the
+artifact that drags in JUnit 5, `plexus-testing` and Mockito; the
 `wagon-providers` parent POM already declares it at `test` scope for every provider
 module.
 
@@ -279,9 +279,9 @@ For `CommandExecutor` implementations. Supply `getTestRepository()`; you get
 ### `HttpWagonTestCase`
 
 `org.apache.maven.wagon.http.HttpWagonTestCase extends StreamingWagonTestCase` and is
-the big one — roughly forty tests run against an embedded Jetty server that it starts
+the big one — roughly forty tests run against the HTTP server of the JDK, which it starts
 and stops for you: custom and default headers, user-agent handling, 403/404/500/429
-responses on GET, PUT and HEAD, gzip and deflate content encodings, proxies with and
+responses on GET, PUT and HEAD, the gzip content encoding, proxies with and
 without authentication, redirects (GET and PUT, absolute and relative URLs, and the
 non-repeatable-stream case), and Basic authentication in every combination.
 
@@ -299,6 +299,18 @@ assertions about what your provider does, and the preemptive-authentication test
 check the request count against them. `HttpWagonTest` (wagon-http) declares
 `Get=false, Put=true, Proxy=true`; `HttpWagonPreemptiveTest` subclasses it, turns
 `usePreemptive` on in `httpConfiguration`, and declares `Get=true`.
+
+Two methods to override if your provider needs another server:
+
+```java
+protected HttpHandler createRepositoryHandler(File repositoryDirectory);
+protected SSLContext getServerSslContext() throws Exception;
+```
+
+`createRepositoryHandler` returns a `com.sun.net.httpserver.HttpHandler` for every request to the
+test repository except `PUT`; `WebDavWagonTest` uses it for `MKCOL` and `PROPFIND`.
+`getServerSslContext` turns on TLS for the test servers; `createSslContext(File, String)` creates the
+context from a JKS file, as in `HttpsWagonTest`.
 
 `verifyWagonExceptionMessage(Exception, int statusCode, String url, String reasonPhrase)`
 is available to assert that your exception messages carry the URL, status code and

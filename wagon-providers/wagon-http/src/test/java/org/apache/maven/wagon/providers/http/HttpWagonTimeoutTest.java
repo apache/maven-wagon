@@ -22,6 +22,7 @@ import javax.net.ssl.SSLException;
 
 import java.io.File;
 import java.io.InterruptedIOException;
+import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.file.Files;
@@ -33,7 +34,6 @@ import org.apache.maven.wagon.Wagon;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.shared.http.HttpConfiguration;
 import org.apache.maven.wagon.shared.http.HttpMethodConfiguration;
-import org.eclipse.jetty.servlet.ServletHolder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,9 +53,14 @@ public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
 
     @BeforeEach
     protected void setUp() throws Exception {
-        ServletHolder servlets = new ServletHolder(new WaitForeverServlet());
-        context.addServlet(servlets, "/*");
-        startServer();
+        startServer(exchange -> {
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException e) {
+                // the server is stopped
+            }
+            respond(exchange, HttpURLConnection.HTTP_OK);
+        });
     }
 
     @Test

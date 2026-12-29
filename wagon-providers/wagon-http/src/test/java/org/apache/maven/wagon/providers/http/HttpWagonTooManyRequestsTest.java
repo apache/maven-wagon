@@ -18,20 +18,17 @@
  */
 package org.apache.maven.wagon.providers.http;
 
-import javax.servlet.http.HttpServlet;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
-
 import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import com.sun.net.httpserver.HttpExchange;
 import org.apache.maven.wagon.events.TransferEvent;
 import org.apache.maven.wagon.events.TransferListener;
 import org.apache.maven.wagon.repository.Repository;
-import org.eclipse.jetty.servlet.ServletHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,8 +68,7 @@ class HttpWagonTooManyRequestsTest extends HttpWagonHttpServerTestCase {
 
     @BeforeEach
     void connect() throws Exception {
-        context.addServlet(new ServletHolder(new RefusingServlet()), "/*");
-        startServer();
+        startServer(this::refuse);
         wagon.addTransferListener(listener);
         wagon.connect(new Repository("test", "http://localhost:" + getPort()));
     }
@@ -108,14 +104,15 @@ class HttpWagonTooManyRequestsTest extends HttpWagonHttpServerTestCase {
         verify(listener, never()).transferError(any(TransferEvent.class));
     }
 
-    private class RefusingServlet extends HttpServlet {
-        @Override
-        protected void service(HttpServletRequest request, HttpServletResponse response) throws IOException {
-            if (requests.getAndIncrement() < REFUSALS) {
-                response.setStatus(429);
-            } else {
-                response.getOutputStream().write(CONTENT);
-            }
+    private void refuse(HttpExchange exchange) throws IOException {
+        if (requests.getAndIncrement() < REFUSALS) {
+            respond(exchange, 429);
+        } else if ("PUT".equals(exchange.getRequestMethod())) {
+            respond(exchange, HttpURLConnection.HTTP_CREATED);
+        } else {
+            exchange.sendResponseHeaders(HttpURLConnection.HTTP_OK, CONTENT.length);
+            exchange.getResponseBody().write(CONTENT);
+            exchange.close();
         }
     }
 }

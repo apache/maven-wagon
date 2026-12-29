@@ -26,7 +26,6 @@ import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.Wagon;
 import org.apache.maven.wagon.authorization.AuthorizationException;
 import org.apache.maven.wagon.repository.Repository;
-import org.eclipse.jetty.servlet.ServletHolder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -37,14 +36,14 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * User: jdumay Date: 24/01/2008 Time: 17:17:34
  */
 public class HttpWagonErrorTest extends HttpWagonHttpServerTestCase {
+    private ErrorWithMessageServer server;
+
     private int serverPort;
 
     @BeforeEach
     protected void setUp() throws Exception {
-        ServletHolder servlets = new ServletHolder(new ErrorWithMessageServlet());
-        context.addServlet(servlets, "/*");
-        startServer();
-        serverPort = getPort();
+        server = new ErrorWithMessageServer();
+        serverPort = server.getPort();
     }
 
     @Test
@@ -68,14 +67,14 @@ public class HttpWagonErrorTest extends HttpWagonHttpServerTestCase {
         } catch (Exception e) {
             thrown = e;
         } finally {
-            stopServer();
+            server.close();
         }
 
         assertNotNull(thrown);
         assertEquals(AuthorizationException.class, thrown.getClass());
         assertEquals(
                 "authentication failed for http://localhost:" + serverPort + "/401, status: 401 "
-                        + ErrorWithMessageServlet.MESSAGE,
+                        + ErrorWithMessageServer.MESSAGE,
                 thrown.getMessage());
     }
 
@@ -100,14 +99,14 @@ public class HttpWagonErrorTest extends HttpWagonHttpServerTestCase {
         } catch (Exception e) {
             thrown = e;
         } finally {
-            stopServer();
+            server.close();
         }
 
         assertNotNull(thrown);
         assertEquals(AuthorizationException.class, thrown.getClass());
         assertEquals(
                 "authorization failed for http://localhost:" + serverPort + "/403, status: 403 "
-                        + ErrorWithMessageServlet.MESSAGE,
+                        + ErrorWithMessageServer.MESSAGE,
                 thrown.getMessage());
     }
 
@@ -132,14 +131,14 @@ public class HttpWagonErrorTest extends HttpWagonHttpServerTestCase {
         } catch (Exception e) {
             thrown = e;
         } finally {
-            stopServer();
+            server.close();
         }
 
         assertNotNull(thrown);
         assertEquals(ResourceDoesNotExistException.class, thrown.getClass());
         assertEquals(
                 "resource missing at http://localhost:" + serverPort + "/404, status: 404 "
-                        + ErrorWithMessageServlet.MESSAGE,
+                        + ErrorWithMessageServer.MESSAGE,
                 thrown.getMessage());
     }
 
@@ -151,7 +150,7 @@ public class HttpWagonErrorTest extends HttpWagonHttpServerTestCase {
             Wagon wagon = getWagon();
 
             Repository testRepository = new Repository();
-            testRepository.setUrl("http://localhost:" + getPort());
+            testRepository.setUrl("http://localhost:" + serverPort);
 
             wagon.connect(testRepository);
 
@@ -164,14 +163,14 @@ public class HttpWagonErrorTest extends HttpWagonHttpServerTestCase {
         } catch (Exception e) {
             thrown = e;
         } finally {
-            stopServer();
+            server.close();
         }
 
         assertNotNull(thrown);
         assertEquals(AuthorizationException.class, thrown.getClass());
         assertEquals(
                 "proxy authentication failed for http://localhost:" + serverPort + "/407, status: 407 "
-                        + ErrorWithMessageServlet.MESSAGE,
+                        + ErrorWithMessageServer.MESSAGE,
                 thrown.getMessage());
     }
 
@@ -196,14 +195,14 @@ public class HttpWagonErrorTest extends HttpWagonHttpServerTestCase {
         } catch (Exception e) {
             thrown = e;
         } finally {
-            stopServer();
+            server.close();
         }
 
         assertNotNull(thrown);
         assertEquals(TransferFailedException.class, thrown.getClass());
         assertEquals(
                 "transfer failed for http://localhost:" + serverPort + "/500, status: 500 "
-                        + ErrorWithMessageServlet.MESSAGE,
+                        + ErrorWithMessageServer.MESSAGE,
                 thrown.getMessage());
     }
 }
