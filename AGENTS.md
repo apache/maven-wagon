@@ -47,3 +47,8 @@ Keep the [user guide](src/site/markdown/user-guide.md) and provider pages in
 `wagon-providers/<module>/src/site/markdown/` consistent with the code.
 See the [development guide](src/site/markdown/developer-guide.md) for provider registration,
 transfer events and the HTTP test suite.
+
+## Regression checks
+
+For transfers, identify the provider and protocol. Compare the destination bytes with the
+source and check the missing-resource result.
