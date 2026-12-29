@@ -175,7 +175,7 @@ public class ConfigurationUtils {
         }
     }
 
-    private static String getParam(Properties params, String key) {
+    static String getParam(Properties params, String key) {
         String value = params.getProperty(key);
         if (value == null) {
             return null;
