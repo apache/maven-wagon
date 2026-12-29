@@ -25,6 +25,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
 
+import com.sun.net.httpserver.HttpHandler;
 import org.eclipse.jetty.security.ConstraintMapping;
 import org.eclipse.jetty.security.ConstraintSecurityHandler;
 import org.eclipse.jetty.security.HashLoginService;
@@ -138,6 +139,8 @@ public class ServerFixture {
         server.setHandler(handlers);
     }
 
+    /** @deprecated Wagon 4 has no filters. Inspect the request in a handler, see {@link #addHandler(String, HttpHandler)}. */
+    @Deprecated
     public void addFilter(final String pathSpec, final Filter filter) {
         String name = "filter" + filterCount++;
 
@@ -151,18 +154,41 @@ public class ServerFixture {
         webappContext.getServletHandler().addFilter(fh, fm);
     }
 
+    /** @deprecated Use {@link #addHandler(String, HttpHandler)}, which Wagon 4 has too. */
+    @Deprecated
     public void addServlet(final String pathSpec, final Servlet servlet) {
         webappContext.getServletHandler().addServletWithMapping(new ServletHolder(servlet), pathSpec);
+    }
+
+    /**
+     * Uses a handler instead of the files for a path and everything below it. Below {@code /protected}, the handler
+     * receives only requests with the credentials of a user.
+     *
+     * @param path the path, which starts with a slash and is not the root
+     * @param handler the handler, which has to send the response and to close the exchange before it returns
+     * @since 3.6.0
+     */
+    public void addHandler(final String path, final HttpHandler handler) {
+        String prefix = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        if (!prefix.startsWith("/")) {
+            throw new IllegalArgumentException("Not a path below the root: " + path);
+        }
+        ServletHolder holder = new ServletHolder(new HttpHandlerServlet(prefix, handler));
+        webappContext.getServletHandler().addServletWithMapping(holder, prefix + "/*");
     }
 
     public void addUser(final String user, final String password) {
         userStore.addUser(user, new Password(password), new String[] {"allowed"});
     }
 
+    /** @deprecated Wagon 4 does not use Jetty. */
+    @Deprecated
     public Server getServer() {
         return server;
     }
 
+    /** @deprecated Wagon 4 does not use Jetty. */
+    @Deprecated
     public WebAppContext getWebappContext() {
         return webappContext;
     }

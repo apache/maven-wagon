@@ -82,6 +82,9 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
   `runTest()`, so `testSkipped` no longer skips a test; use an assumption instead. The HTTP TCK reads its use cases from
   the resource named by `useCaseConfigsResource`. `ScpCommand` and `ScpCommandFactory` are gone from
   `wagon-ssh-common-test`. Tests of an external provider written against 3.5.3 need to be adapted.
+- **Preparing HTTP TCK tests for Wagon 4.** Wagon 4 does not use Jetty in `wagon-tck-http`. Replace
+  `ServerFixture.addServlet()` with `addHandler()`, which takes a `com.sun.net.httpserver.HttpHandler` and works in both
+  versions. The handler has to close the `HttpExchange`. The members which are gone in Wagon 4 are deprecated.
 - **Custom providers.** Downloads to a stream no longer pass through the deprecated `getTransfer` method with an `int`
   size limit. A provider which overrides it needs to override the one with a `long` limit.
 - **FTP** transfers fail when the server reports an error at the end or never confirms the transfer. They were reported

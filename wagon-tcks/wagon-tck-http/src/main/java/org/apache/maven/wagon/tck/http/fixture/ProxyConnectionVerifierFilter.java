@@ -34,8 +34,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- *
+ * @deprecated Wagon 4 has no filters.
  */
+@Deprecated
 public class ProxyConnectionVerifierFilter implements Filter {
     private static Logger logger = LoggerFactory.getLogger(ProxyConnectionVerifierFilter.class);
 

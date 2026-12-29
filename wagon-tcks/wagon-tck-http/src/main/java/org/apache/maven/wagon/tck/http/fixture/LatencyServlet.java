@@ -32,8 +32,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- *
+ * @deprecated Use {@link LatencyHandler}.
  */
+@Deprecated
 public class LatencyServlet extends HttpServlet {
     private static Logger logger = LoggerFactory.getLogger(LatencyServlet.class);
 
