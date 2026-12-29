@@ -78,9 +78,9 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
   `META-INF/sisu`. Maven is not affected. `plexus-container-default`, and a Sisu container with classpath scanning
   switched off, no longer find them.
 - **Test support classes.** `WagonTestCase` and the classes built on it use JUnit 5 and no longer extend
-  `PlexusTestCase`; `customizeContext()`, `runTest()`, `verifyMock()` and `testSkipped` are gone. The HTTP TCK reads its
-  use cases from the resource named by `useCaseConfigsResource`, and `HttpWagonTests` no longer has `getConfigurator()`,
-  `getPortPropertyValue()`, `getRepo()` and `getTmpfiles()`. `ScpCommand` and `ScpCommandFactory` are gone from
+  `PlexusTestCase`. Many helper methods of 3.5.3 are deprecated. JUnit 5 does not call `customizeContext()` and
+  `runTest()`, so `testSkipped` no longer skips a test; use an assumption instead. The HTTP TCK reads its use cases from
+  the resource named by `useCaseConfigsResource`. `ScpCommand` and `ScpCommandFactory` are gone from
   `wagon-ssh-common-test`. Tests of an external provider written against 3.5.3 need to be adapted.
 - **Custom providers.** Downloads to a stream no longer pass through the deprecated `getTransfer` method with an `int`
   size limit. A provider which overrides it needs to override the one with a `long` limit.
