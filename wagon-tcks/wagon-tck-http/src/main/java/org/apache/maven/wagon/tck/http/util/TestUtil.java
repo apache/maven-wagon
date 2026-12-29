@@ -19,19 +19,18 @@
 package org.apache.maven.wagon.tck.http.util;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
-import org.eclipse.jetty.util.IO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -86,9 +85,8 @@ public final class TestUtil {
                         } else {
                             target.getParentFile().mkdirs();
 
-                            try (InputStream in = jf.getInputStream(je);
-                                    OutputStream out = new FileOutputStream(target)) {
-                                IO.copy(in, out);
+                            try (InputStream in = jf.getInputStream(je)) {
+                                Files.copy(in, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
                             }
                         }
                     }

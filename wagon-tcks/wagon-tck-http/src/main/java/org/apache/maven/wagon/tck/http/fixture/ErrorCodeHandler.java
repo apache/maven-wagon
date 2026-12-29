@@ -18,32 +18,36 @@
  */
 package org.apache.maven.wagon.tck.http.fixture;
 
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServlet;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
-
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
 
 /**
- *
+ * Answers every request with a status code and a message in the body.
  */
-public class ErrorCodeServlet extends HttpServlet {
-
-    private static final long serialVersionUID = 1L;
-
+public class ErrorCodeHandler implements HttpHandler {
     private final int code;
 
     private final String message;
 
-    public ErrorCodeServlet(final int code, final String message) {
+    public ErrorCodeHandler(final int code, final String message) {
         this.code = code;
         this.message = message;
     }
 
     @Override
-    protected void service(final HttpServletRequest req, final HttpServletResponse resp)
-            throws ServletException, IOException {
-        resp.sendError(code, message);
+    public void handle(final HttpExchange exchange) throws IOException {
+        byte[] body = message.getBytes(StandardCharsets.UTF_8);
+        if (body.length == 0 || "HEAD".equals(exchange.getRequestMethod())) {
+            // the server of Java 8 can drop a persistent connection after a response without a body
+            exchange.getResponseHeaders().set("Connection", "close");
+            exchange.sendResponseHeaders(code, -1);
+        } else {
+            exchange.sendResponseHeaders(code, body.length);
+            exchange.getResponseBody().write(body);
+        }
+        exchange.close();
     }
 }

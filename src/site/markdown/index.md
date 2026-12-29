@@ -77,6 +77,20 @@ of a redirect, and logs a warning if the parameter is `true`. The parameter
 `http.connection.stalecheck` has no effect any more and logs a warning if it is `true`. A pooled
 connection is checked after two seconds without use.
 
+The HTTP TCK, `wagon-tck-http`, uses the HTTP server of the JDK and no longer depends on Jetty and the
+Servlet API. `ServerFixture` has no `addServlet()`, `addFilter()`, `getServer()` and `getWebappContext()`.
+Pass a `com.sun.net.httpserver.HttpHandler` to `addHandler()`, which 3.6 has too, so tests can
+change before the upgrade. The path of a handler includes everything below it, and the handler has to close
+the `HttpExchange`. The server sends whole files only: no directory listings, no ranges, and no
+`304 Not Modified`.
+
+| 3.6 | 4.0 |
+|---|---|
+| `addServlet("/slow/*", new LatencyServlet(2000))` | `addHandler("/slow", new LatencyHandler(2000))` |
+| `RedirectionServlet` | `RedirectionHandler` |
+| `ErrorCodeServlet`, `ServletExceptionServlet` | `ErrorCodeHandler` |
+| `addFilter()` and the filters | none, a handler can inspect the requests for its path, but it replaces the files there |
+
 # Upgrade from 3.5.3
 
 For a direct upgrade, apply the HTTP changes above and check each item below.
