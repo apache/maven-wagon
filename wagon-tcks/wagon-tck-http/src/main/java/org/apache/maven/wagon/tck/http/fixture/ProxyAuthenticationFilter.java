@@ -32,8 +32,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 /**
- *
+ * @deprecated Wagon 4 has no filters.
  */
+@Deprecated
 public class ProxyAuthenticationFilter implements Filter {
 
     private final String username;

@@ -287,11 +287,11 @@ individual use cases unsupported rather than failing them.
 - `fixture/ServerFixture` — an embedded Jetty with a webapp rooted at the
   `default-server-root` classpath resource, HTTP Basic authentication on
   `/protected/*` via a `HashLoginService`, an ephemeral port, and optional TLS from
-  the `ssl/keystore` resource (password `wagonhttp`). `addServlet`, `addFilter` and
-  `addUser` let a test wire in what it needs.
-- `fixture/*` — the servlets and filters the tests wire in: `LatencyServlet`,
-  `RedirectionServlet`, `ErrorCodeServlet`, `ServletExceptionServlet`,
-  `ProxyAuthenticationFilter`, `ProxyConnectionVerifierFilter`, `AuthSnoopFilter`.
+  the `ssl/keystore` resource (password `wagonhttp`). `addHandler` and `addUser` let a
+  test wire in what it needs. The methods which use Jetty or Servlet types are
+  deprecated, because Wagon 4 does not have them.
+- `fixture/*` — the handlers the tests wire in: `LatencyHandler`, `RedirectionHandler`
+  and `ErrorCodeHandler`.
 - `Assertions` — `assertFileContentsFromResource(...)` compares a downloaded file
   against a classpath resource, and `assertWagonExceptionMessage(...)` checks that an
   exception message carries the expected URL, status code and reason phrase.
