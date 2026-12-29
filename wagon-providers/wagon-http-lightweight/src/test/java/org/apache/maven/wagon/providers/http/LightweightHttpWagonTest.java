@@ -18,10 +18,9 @@
  */
 package org.apache.maven.wagon.providers.http;
 
-import javax.servlet.http.HttpServletResponse;
-
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.util.Properties;
 
 import org.apache.maven.wagon.ResourceDoesNotExistException;
@@ -89,8 +88,8 @@ public class LightweightHttpWagonTest extends HttpWagonTestCase {
 
             String assertMessageForBadMessage = "exception message not described properly: ";
             switch (forStatusCode) {
-                case HttpServletResponse.SC_GONE:
-                case HttpServletResponse.SC_NOT_FOUND:
+                case HttpURLConnection.HTTP_GONE:
+                case HttpURLConnection.HTTP_NOT_FOUND:
                     assertTrue(
                             e instanceof ResourceDoesNotExistException,
                             "404 or 410 should throw ResourceDoesNotExistException");
@@ -111,7 +110,7 @@ public class LightweightHttpWagonTest extends HttpWagonTestCase {
 
                     break;
 
-                case HttpServletResponse.SC_FORBIDDEN:
+                case HttpURLConnection.HTTP_FORBIDDEN:
                     assertTrue(e instanceof AuthorizationException, "403 Forbidden throws AuthorizationException");
 
                     assertEquals(
@@ -123,7 +122,7 @@ public class LightweightHttpWagonTest extends HttpWagonTestCase {
                             assertMessageForBadMessage);
                     break;
 
-                case HttpServletResponse.SC_UNAUTHORIZED:
+                case HttpURLConnection.HTTP_UNAUTHORIZED:
                     assertTrue(e instanceof AuthorizationException, "401 Unauthorized throws AuthorizationException");
 
                     assertEquals(
@@ -139,7 +138,7 @@ public class LightweightHttpWagonTest extends HttpWagonTestCase {
                     assertTrue(
                             e instanceof TransferFailedException, "general exception must be TransferFailedException");
                     assertTrue(
-                            forStatusCode >= HttpServletResponse.SC_BAD_REQUEST,
+                            forStatusCode >= HttpURLConnection.HTTP_BAD_REQUEST,
                             "expected status code for transfer failures should be >= 400, but none of "
                                     + " the already handled codes");
 
