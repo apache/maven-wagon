@@ -18,14 +18,17 @@
  */
 package org.apache.maven.wagon.providers.http;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
 import org.apache.maven.wagon.Wagon;
-import org.eclipse.jetty.server.Server;
-import org.eclipse.jetty.server.ServerConnector;
-import org.eclipse.jetty.server.handler.ResourceHandler;
-import org.eclipse.jetty.servlet.ServletContextHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestInfo;
 
@@ -33,21 +36,15 @@ import org.junit.jupiter.api.TestInfo;
  * User: jdumay Date: 24/01/2008 Time: 18:15:53
  */
 public abstract class HttpWagonHttpServerTestCase {
-    private Server server;
+    private final ExecutorService executor = Executors.newCachedThreadPool();
+
+    private HttpServer server;
 
     private String testName;
 
-    protected ResourceHandler resourceHandler;
-
-    protected ServletContextHandler context;
-
     @BeforeEach
-    protected void startTestServer(TestInfo testInfo) throws Exception {
+    protected void setTestName(TestInfo testInfo) {
         testName = testInfo.getTestMethod().map(Method::getName).orElseGet(testInfo::getDisplayName);
-        server = new Server(new InetSocketAddress("localhost", 0));
-
-        context = new ServletContextHandler(ServletContextHandler.SESSIONS);
-        server.setHandler(context);
     }
 
     protected final String getName() {
@@ -58,15 +55,33 @@ public abstract class HttpWagonHttpServerTestCase {
         return new HttpWagon();
     }
 
-    protected void startServer() throws Exception {
+    protected void startServer(HttpHandler handler) throws IOException {
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/", handler);
+        server.setExecutor(executor);
         server.start();
     }
 
-    protected void stopServer() throws Exception {
-        server.stop();
+    protected void stopServer() {
+        server.stop(0);
+        executor.shutdownNow();
     }
 
     protected final int getPort() {
-        return ((ServerConnector) server.getConnectors()[0]).getLocalPort();
+        return server.getAddress().getPort();
+    }
+
+    /**
+     * Reads the rest of the request and answers it without a body.
+     */
+    protected static void respond(HttpExchange exchange, int status) throws IOException {
+        InputStream body = exchange.getRequestBody();
+        while (body.read() >= 0) {
+            // the client has to send the whole request before it reads the response
+        }
+        // the server of JDK 8 can drop a connection that is used again after a response without a body
+        exchange.getResponseHeaders().set("Connection", "close");
+        exchange.sendResponseHeaders(status, -1);
+        exchange.close();
     }
 }

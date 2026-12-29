@@ -18,29 +18,24 @@
  */
 package org.apache.maven.wagon.providers.http;
 
-import javax.servlet.http.HttpServlet;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
-
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import com.sun.net.httpserver.HttpServer;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequest;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.core5.http.HttpException;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.resource.Resource;
-import org.eclipse.jetty.server.Server;
-import org.eclipse.jetty.server.ServerConnector;
-import org.eclipse.jetty.servlet.ServletContextHandler;
-import org.eclipse.jetty.servlet.ServletHolder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -86,45 +81,34 @@ public class HugeFileDownloadTest {
     }
 
     private void download(HttpWagon wagon, boolean fixedLength, long size) throws Exception {
-        Server server = new Server();
-        ServerConnector connector = new ServerConnector(server);
-        connector.setHost("127.0.0.1");
-        server.addConnector(connector);
-        ServletContextHandler context = new ServletContextHandler();
-        context.setContextPath("/");
-        ServletHolder servlet = new ServletHolder(new HttpServlet() {
-            @Override
-            protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
-                if (fixedLength) {
-                    response.setHeader("Content-Length", Long.toString(size));
-                } else {
-                    response.flushBuffer();
-                }
-                OutputStream out = response.getOutputStream();
-                byte[] block = new byte[64 * 1024];
-                long remaining = size - Integer.BYTES;
-                while (remaining > 0) {
-                    int count = (int) Math.min(remaining, block.length);
-                    out.write(block, 0, count);
-                    remaining -= count;
-                }
-                out.write(ByteBuffer.allocate(Integer.BYTES).putInt(TRAILER).array());
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            // a length of 0 stands for chunks
+            exchange.sendResponseHeaders(HttpURLConnection.HTTP_OK, fixedLength ? size : 0);
+            OutputStream out = exchange.getResponseBody();
+            byte[] block = new byte[64 * 1024];
+            long remaining = size - Integer.BYTES;
+            while (remaining > 0) {
+                int count = (int) Math.min(remaining, block.length);
+                out.write(block, 0, count);
+                remaining -= count;
             }
+            out.write(ByteBuffer.allocate(Integer.BYTES).putInt(TRAILER).array());
+            exchange.close();
         });
-        context.addServlet(servlet, "/*");
-        server.setHandler(context);
 
         Path target = tempDir.resolve("download.bin");
         try {
             server.start();
-            wagon.connect(new Repository("id", "http://127.0.0.1:" + connector.getLocalPort()));
+            wagon.connect(new Repository(
+                    "id", "http://127.0.0.1:" + server.getAddress().getPort()));
             try {
                 wagon.get("download.bin", target.toFile());
             } finally {
                 wagon.disconnect();
             }
         } finally {
-            server.stop();
+            server.stop(0);
         }
 
         assertEquals(size, Files.size(target));

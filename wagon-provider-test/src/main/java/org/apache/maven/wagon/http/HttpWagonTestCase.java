@@ -18,9 +18,8 @@
  */
 package org.apache.maven.wagon.http;
 
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -30,20 +29,28 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
-import java.net.URLDecoder;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
-import java.util.Enumeration;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.TreeMap;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.zip.DeflaterOutputStream;
 import java.util.zip.GZIPOutputStream;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import org.apache.maven.wagon.FileTestUtils;
 import org.apache.maven.wagon.ResourceDoesNotExistException;
 import org.apache.maven.wagon.StreamingWagon;
@@ -57,28 +64,6 @@ import org.apache.maven.wagon.proxy.ProxyInfo;
 import org.apache.maven.wagon.proxy.ProxyInfoProvider;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.resource.Resource;
-import org.eclipse.jetty.http.HttpStatus;
-import org.eclipse.jetty.security.ConstraintMapping;
-import org.eclipse.jetty.security.ConstraintSecurityHandler;
-import org.eclipse.jetty.security.HashLoginService;
-import org.eclipse.jetty.security.SecurityHandler;
-import org.eclipse.jetty.security.UserStore;
-import org.eclipse.jetty.security.authentication.BasicAuthenticator;
-import org.eclipse.jetty.server.Connector;
-import org.eclipse.jetty.server.HttpConfiguration;
-import org.eclipse.jetty.server.HttpConnectionFactory;
-import org.eclipse.jetty.server.Request;
-import org.eclipse.jetty.server.Response;
-import org.eclipse.jetty.server.Server;
-import org.eclipse.jetty.server.ServerConnector;
-import org.eclipse.jetty.server.handler.AbstractHandler;
-import org.eclipse.jetty.server.handler.HandlerCollection;
-import org.eclipse.jetty.servlet.DefaultServlet;
-import org.eclipse.jetty.servlet.ServletContextHandler;
-import org.eclipse.jetty.servlet.ServletHolder;
-import org.eclipse.jetty.util.IO;
-import org.eclipse.jetty.util.security.Constraint;
-import org.eclipse.jetty.util.security.Password;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -95,12 +80,10 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     public static final int SC_TOO_MANY_REQUESTS = 429;
 
-    private Server server;
-    private ServerConnector connector;
+    private HttpServer server;
 
-    protected int getLocalPort(Server server) {
-        Connector connector = server.getConnectors()[0];
-        return ((ServerConnector) connector).getLocalPort();
+    private static int getLocalPort(HttpServer server) {
+        return server.getAddress().getPort();
     }
 
     protected void setupWagonTestingFixtures() throws Exception {
@@ -116,37 +99,132 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
-        server = new Server();
-        connector = addConnector(server);
-
         PutHandler putHandler = new PutHandler(repositoryDirectory);
+        HttpHandler repositoryHandler = createRepositoryHandler(repositoryDirectory);
 
-        ServletContextHandler context = createContext(server, repositoryDirectory);
-        HandlerCollection handlers = new HandlerCollection();
-        handlers.addHandler(putHandler);
-        handlers.addHandler(context);
-        server.setHandler(handlers);
-
-        server.start();
+        server = startServer(exchange -> {
+            if ("PUT".equals(exchange.getRequestMethod())) {
+                putHandler.handle(exchange);
+            } else {
+                repositoryHandler.handle(exchange);
+            }
+        });
     }
 
     protected final int getTestRepositoryPort() {
         if (server == null) {
             return 0;
         }
-        return connector.getLocalPort();
+        return getLocalPort(server);
     }
 
-    protected ServletContextHandler createContext(Server server, File repositoryDirectory) throws IOException {
-        ServletContextHandler root = new ServletContextHandler(ServletContextHandler.SESSIONS);
-        root.setResourceBase(repositoryDirectory.getAbsolutePath());
-        ServletHolder servletHolder = new ServletHolder(new DefaultServlet());
-        root.addServlet(servletHolder, "/*");
-        return root;
+    /**
+     * Creates the handler of the test repository. It answers every request except {@code PUT}, which stores the body
+     * below the directory of the repository.
+     *
+     * @param repositoryDirectory the directory with the files of the repository
+     * @return a handler that sends the files and lists the directories
+     * @since 3.6.0
+     */
+    protected HttpHandler createRepositoryHandler(File repositoryDirectory) {
+        return new FileHandler(repositoryDirectory);
+    }
+
+    /**
+     * Returns the TLS configuration of the test servers.
+     *
+     * @return {@code null} for servers without TLS, which is the default
+     * @throws Exception if the configuration cannot be created
+     * @see #createSslContext(File, String)
+     * @since 3.6.0
+     */
+    protected SSLContext getServerSslContext() throws Exception {
+        return null;
+    }
+
+    /**
+     * Creates a TLS configuration for {@link #getServerSslContext()}.
+     *
+     * @param keystore a JKS file with the certificate and the private key of the server
+     * @param password the password of the file and of the key
+     * @return the TLS configuration
+     * @throws IOException if the file cannot be read
+     * @throws GeneralSecurityException if the key cannot be used
+     * @since 3.6.0
+     */
+    protected static SSLContext createSslContext(File keystore, String password)
+            throws IOException, GeneralSecurityException {
+        KeyStore keyStore = KeyStore.getInstance("JKS");
+        try (InputStream in = Files.newInputStream(keystore.toPath())) {
+            keyStore.load(in, password.toCharArray());
+        }
+        KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        factory.init(keyStore, password.toCharArray());
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(factory.getKeyManagers(), null, null);
+        return context;
+    }
+
+    private HttpServer startServer(HttpHandler handler) throws Exception {
+        return startServer(handler, getServerSslContext());
+    }
+
+    private static HttpServer startServer(HttpHandler handler, SSLContext sslContext) throws IOException {
+        InetSocketAddress address = new InetSocketAddress("localhost", 0);
+        HttpServer server;
+        if (sslContext == null) {
+            server = HttpServer.create(address, 0);
+        } else {
+            HttpsServer httpsServer = HttpsServer.create(address, 0);
+            httpsServer.setHttpsConfigurator(new HttpsConfigurator(sslContext));
+            server = httpsServer;
+        }
+        server.createContext("/", handler);
+        // the default executor handles one request at a time, on the thread that accepts the connections
+        server.setExecutor(Executors.newCachedThreadPool(task -> {
+            Thread thread = new Thread(task, "test-http-server");
+            thread.setDaemon(true);
+            return thread;
+        }));
+        server.start();
+        return server;
+    }
+
+    /**
+     * Reads the rest of the request and answers it.
+     */
+    static void respond(HttpExchange exchange, int status, byte[] body) throws IOException {
+        readFully(exchange.getRequestBody());
+        if (body.length > 0 && !"HEAD".equals(exchange.getRequestMethod())) {
+            exchange.sendResponseHeaders(status, body.length);
+            exchange.getResponseBody().write(body);
+        } else {
+            if (body.length > 0) {
+                exchange.getResponseHeaders().set("Content-Length", Integer.toString(body.length));
+            }
+            // the server of JDK 8 can drop a connection that is used again after a response without a body
+            exchange.getResponseHeaders().set("Connection", "close");
+            exchange.sendResponseHeaders(status, -1);
+        }
+        exchange.close();
+    }
+
+    private static void respond(HttpExchange exchange, int status) throws IOException {
+        respond(exchange, status, new byte[0]);
+    }
+
+    private static byte[] readFully(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = in.read(buffer)) >= 0) {
+            out.write(buffer, 0, count);
+        }
+        return out.toByteArray();
     }
 
     protected void tearDownWagonTestingFixtures() throws Exception {
-        server.stop();
+        server.stop(0);
     }
 
     @Test
@@ -158,19 +236,16 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
         setHttpConfiguration(wagon, headers, new Properties());
 
-        Server server = new Server();
         TestHeaderHandler handler = new TestHeaderHandler();
-        server.setHandler(handler);
-        ServerConnector serverConnector = addConnector(server);
-        server.start();
+        HttpServer server = startServer(handler);
 
-        wagon.connect(new Repository("id", getProtocol() + "://localhost:" + serverConnector.getLocalPort()));
+        wagon.connect(new Repository("id", getProtocol() + "://localhost:" + getLocalPort(server)));
 
         wagon.getToStream("resource", new ByteArrayOutputStream());
 
         wagon.disconnect();
 
-        server.stop();
+        server.stop(0);
 
         assertEquals("Maven-Wagon/1.0", handler.headers.get("User-Agent"));
     }
@@ -188,20 +263,16 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         Method setHttpHeaders = wagon.getClass().getMethod("setHttpHeaders", Properties.class);
         setHttpHeaders.invoke(wagon, properties);
 
-        Server server = new Server();
-        ServerConnector serverConnector = addConnector(server);
         TestHeaderHandler handler = new TestHeaderHandler();
-        server.setHandler(handler);
-        addConnector(server);
-        server.start();
+        HttpServer server = startServer(handler);
 
-        wagon.connect(new Repository("id", getProtocol() + "://localhost:" + serverConnector.getLocalPort()));
+        wagon.connect(new Repository("id", getProtocol() + "://localhost:" + getLocalPort(server)));
 
         wagon.getToStream("resource", new ByteArrayOutputStream());
 
         wagon.disconnect();
 
-        server.stop();
+        server.stop(0);
 
         assertEquals("Maven-Wagon/1.0", handler.headers.get("User-Agent"));
     }
@@ -209,15 +280,12 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     @Test
     public void testUserAgentHeaderIsPresentByDefault() throws Exception {
         StreamingWagon wagon = (StreamingWagon) getWagon();
-        Server server = new Server();
         TestHeaderHandler handler = new TestHeaderHandler();
-        server.setHandler(handler);
-        addConnector(server);
-        server.start();
+        HttpServer server = startServer(handler);
         wagon.connect(new Repository("id", getProtocol() + "://localhost:" + getLocalPort(server)));
         wagon.getToStream("resource", new ByteArrayOutputStream());
         wagon.disconnect();
-        server.stop();
+        server.stop(0);
 
         assertNotNull(
                 handler.headers.get("User-Agent"), "default User-Agent header of wagon provider should be present");
@@ -238,38 +306,26 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         Method setHttpHeaders = wagon.getClass().getMethod("setHttpHeaders", Properties.class);
         setHttpHeaders.invoke(wagon, headers2);
 
-        Server server = new Server();
         TestHeaderHandler handler = new TestHeaderHandler();
-        server.setHandler(handler);
-        addConnector(server);
-        server.start();
+        HttpServer server = startServer(handler);
         wagon.connect(new Repository("id", getProtocol() + "://localhost:" + getLocalPort(server)));
         wagon.getToStream("resource", new ByteArrayOutputStream());
         wagon.disconnect();
-        server.stop();
+        server.stop(0);
 
         assertEquals("test-user-agent", handler.headers.get("User-Agent"));
     }
 
     protected abstract void setHttpConfiguration(StreamingWagon wagon, Properties headers, Properties params);
 
-    protected ServerConnector addConnector(Server server) {
-        ServerConnector serverConnector =
-                new ServerConnector(server, new HttpConnectionFactory(new HttpConfiguration()));
-        serverConnector.setHost("localhost");
-        server.addConnector(serverConnector);
-        return serverConnector;
-    }
-
-    protected String getRepositoryUrl(Server server) {
-        int localPort = getLocalPort(server);
-        return getProtocol() + "://localhost:" + localPort;
+    private String getRepositoryUrl(HttpServer server) {
+        return getProtocol() + "://localhost:" + getLocalPort(server);
     }
 
     @Test
     public void testGetForbidden() throws Exception {
         try {
-            runTestGet(HttpServletResponse.SC_FORBIDDEN);
+            runTestGet(HttpURLConnection.HTTP_FORBIDDEN);
             fail();
         } catch (AuthorizationException e) {
             assertTrue(true);
@@ -279,7 +335,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     @Test
     public void testGet404() throws Exception {
         try {
-            runTestGet(HttpServletResponse.SC_NOT_FOUND);
+            runTestGet(HttpURLConnection.HTTP_NOT_FOUND);
             fail();
         } catch (ResourceDoesNotExistException e) {
             assertTrue(true);
@@ -289,7 +345,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     @Test
     public void testGet500() throws Exception {
         try {
-            runTestGet(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            runTestGet(HttpURLConnection.HTTP_INTERNAL_ERROR);
             fail();
         } catch (TransferFailedException e) {
             assertTrue(true);
@@ -299,12 +355,11 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     private void runTestGet(int status) throws Exception {
         StreamingWagon wagon = (StreamingWagon) getWagon();
 
-        Server server = createStatusServer(status);
-        server.start();
+        HttpServer server = startServer(exchange -> respond(exchange, status));
 
         String baseUrl = getRepositoryUrl(server);
         String resourceName = "resource";
-        String serverReasonPhrase = HttpStatus.getCode(status).getMessage();
+        String serverReasonPhrase = getReasonPhrase(status);
 
         wagon.connect(new Repository("id", baseUrl));
 
@@ -317,14 +372,14 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         } finally {
             wagon.disconnect();
 
-            server.stop();
+            server.stop(0);
         }
     }
 
     @Test
     public void testResourceExistsForbidden() throws Exception {
         try {
-            runTestResourceExists(HttpServletResponse.SC_FORBIDDEN);
+            runTestResourceExists(HttpURLConnection.HTTP_FORBIDDEN);
             fail();
         } catch (AuthorizationException e) {
             assertTrue(true);
@@ -334,7 +389,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     @Test
     public void testResourceExists404() throws Exception {
         try {
-            assertFalse(runTestResourceExists(HttpServletResponse.SC_NOT_FOUND));
+            assertFalse(runTestResourceExists(HttpURLConnection.HTTP_NOT_FOUND));
         } catch (ResourceDoesNotExistException e) {
             assertTrue(true);
         }
@@ -343,7 +398,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     @Test
     public void testResourceExists500() throws Exception {
         try {
-            runTestResourceExists(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            runTestResourceExists(HttpURLConnection.HTTP_INTERNAL_ERROR);
             fail();
         } catch (TransferFailedException e) {
             assertTrue(true);
@@ -353,29 +408,8 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     @Test
     public void testResourceExists429() throws Exception {
         try {
-
-            final AtomicBoolean called = new AtomicBoolean();
-
-            AbstractHandler handler = new AbstractHandler() {
-                public void handle(
-                        String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response)
-                        throws IOException, ServletException {
-                    if (called.get()) {
-                        response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-                        baseRequest.setHandled(true);
-                    } else {
-                        called.set(true);
-                        response.setStatus(SC_TOO_MANY_REQUESTS);
-                        baseRequest.setHandled(true);
-                    }
-                }
-            };
-
             StreamingWagon wagon = (StreamingWagon) getWagon();
-            Server server = new Server();
-            server.setHandler(handler);
-            addConnector(server);
-            server.start();
+            HttpServer server = startTooManyRequestsServer();
             wagon.connect(new Repository("id", getRepositoryUrl(server)));
 
             try {
@@ -383,7 +417,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             } finally {
                 wagon.disconnect();
 
-                server.stop();
+                server.stop(0);
             }
 
             fail();
@@ -395,8 +429,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     private boolean runTestResourceExists(int status) throws Exception {
         StreamingWagon wagon = (StreamingWagon) getWagon();
 
-        Server server = createStatusServer(status);
-        server.start();
+        HttpServer server = startServer(exchange -> respond(exchange, status));
 
         wagon.connect(new Repository("id", getRepositoryUrl(server)));
 
@@ -405,7 +438,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         } finally {
             wagon.disconnect();
 
-            server.stop();
+            server.stop(0);
         }
     }
 
@@ -420,18 +453,16 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
     @Test
     public void testGzipGet() throws Exception {
-        Server server = new Server();
-
         String localRepositoryPath = FileTestUtils.getTestOutputDir().toString();
-        ServletContextHandler root = new ServletContextHandler(ServletContextHandler.SESSIONS);
-        root.setResourceBase(localRepositoryPath);
-        ServletHolder servletHolder = new ServletHolder(new DefaultServlet());
-        servletHolder.setInitParameter("gzip", "true");
-        servletHolder.setInitParameter("precompressed", "true");
-        root.addServlet(servletHolder, "/*");
-        addConnector(server);
-        server.setHandler(root);
-        server.start();
+        HttpServer server = startServer(exchange -> {
+            File file = new File(localRepositoryPath, exchange.getRequestURI().getPath());
+            String acceptEncoding = exchange.getRequestHeaders().getFirst("Accept-Encoding");
+            if (acceptEncoding != null && acceptEncoding.contains("gzip")) {
+                file = new File(file.getPath() + ".gz");
+                exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+            }
+            respond(exchange, HttpURLConnection.HTTP_OK, Files.readAllBytes(file.toPath()));
+        });
 
         try {
             Wagon wagon = getWagon();
@@ -443,7 +474,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             sourceFile.deleteOnExit();
 
             String resName = "gzip-res.txt";
-            String sourceContent = writeTestFile(sourceFile, resName, "gzip");
+            String sourceContent = writeTestFile(sourceFile, resName);
 
             wagon.connect(testRepository);
 
@@ -459,7 +490,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
             assertEquals(sourceContent, destContent);
         } finally {
-            server.stop();
+            server.stop(0);
         }
     }
 
@@ -483,12 +514,10 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         assertTrue(handler.headers.containsKey("Proxy-Authorization"));
 
         if (supportProxyPreemptiveAuthentication()) {
-            assertEquals(HttpServletResponse.SC_OK, handler.handlerRequestResponses.get(0).responseCode);
+            assertEquals(HttpURLConnection.HTTP_OK, handler.handlerRequestResponses.get(0).responseCode);
         } else {
-            assertEquals(
-                    HttpServletResponse.SC_PROXY_AUTHENTICATION_REQUIRED,
-                    handler.handlerRequestResponses.get(0).responseCode);
-            assertEquals(HttpServletResponse.SC_OK, handler.handlerRequestResponses.get(1).responseCode);
+            assertEquals(HttpURLConnection.HTTP_PROXY_AUTH, handler.handlerRequestResponses.get(0).responseCode);
+            assertEquals(HttpURLConnection.HTTP_OK, handler.handlerRequestResponses.get(1).responseCode);
         }
     }
 
@@ -509,12 +538,10 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         assertTrue(handler.headers.containsKey("Proxy-Authorization"));
 
         if (supportProxyPreemptiveAuthentication()) {
-            assertEquals(HttpServletResponse.SC_OK, handler.handlerRequestResponses.get(0).responseCode);
+            assertEquals(HttpURLConnection.HTTP_OK, handler.handlerRequestResponses.get(0).responseCode);
         } else {
-            assertEquals(
-                    HttpServletResponse.SC_PROXY_AUTHENTICATION_REQUIRED,
-                    handler.handlerRequestResponses.get(0).responseCode);
-            assertEquals(HttpServletResponse.SC_OK, handler.handlerRequestResponses.get(1).responseCode);
+            assertEquals(HttpURLConnection.HTTP_PROXY_AUTH, handler.handlerRequestResponses.get(0).responseCode);
+            assertEquals(HttpURLConnection.HTTP_OK, handler.handlerRequestResponses.get(1).responseCode);
         }
     }
 
@@ -522,16 +549,8 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     public void testRedirectGetToStream() throws Exception {
         StreamingWagon wagon = (StreamingWagon) getWagon();
 
-        Server realServer = new Server();
         TestHeaderHandler handler = new TestHeaderHandler();
-
-        realServer.setHandler(handler);
-        addConnector(realServer);
-        realServer.start();
-
-        Server redirectServer = new Server();
-
-        addConnector(redirectServer);
+        HttpServer realServer = startServer(handler);
 
         String protocol = getProtocol();
 
@@ -547,11 +566,9 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         String redirectUrl = protocol + "://localhost:" + getLocalPort(realServer);
 
         RedirectHandler redirectHandler =
-                new RedirectHandler("See Other", HttpServletResponse.SC_SEE_OTHER, redirectUrl, null);
+                new RedirectHandler("See Other", HttpURLConnection.HTTP_SEE_OTHER, redirectUrl, null);
 
-        redirectServer.setHandler(redirectHandler);
-
-        redirectServer.start();
+        HttpServer redirectServer = startServer(redirectHandler);
 
         wagon.connect(new Repository("id", getRepositoryUrl(redirectServer)));
 
@@ -564,13 +581,13 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             String found = new String(Files.readAllBytes(tmpResult.toPath()));
             assertEquals("Hello, World!", found, "found:'" + found + "'");
 
-            checkHandlerResult(redirectHandler.handlerRequestResponses, HttpServletResponse.SC_SEE_OTHER);
-            checkHandlerResult(handler.handlerRequestResponses, HttpServletResponse.SC_OK);
+            checkHandlerResult(redirectHandler.handlerRequestResponses, HttpURLConnection.HTTP_SEE_OTHER);
+            checkHandlerResult(handler.handlerRequestResponses, HttpURLConnection.HTTP_OK);
         } finally {
             wagon.disconnect();
 
-            redirectServer.stop();
-            realServer.stop();
+            redirectServer.stop(0);
+            realServer.stop(0);
 
             tmpResult.delete();
         }
@@ -580,16 +597,8 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     public void testRedirectGet() throws Exception {
         StreamingWagon wagon = (StreamingWagon) getWagon();
 
-        Server realServer = new Server();
         TestHeaderHandler handler = new TestHeaderHandler();
-
-        realServer.setHandler(handler);
-        addConnector(realServer);
-        realServer.start();
-
-        Server redirectServer = new Server();
-
-        addConnector(redirectServer);
+        HttpServer realServer = startServer(handler);
 
         String protocol = getProtocol();
 
@@ -605,11 +614,9 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         String redirectUrl = protocol + "://localhost:" + getLocalPort(realServer);
 
         RedirectHandler redirectHandler =
-                new RedirectHandler("See Other", HttpServletResponse.SC_SEE_OTHER, redirectUrl, null);
+                new RedirectHandler("See Other", HttpURLConnection.HTTP_SEE_OTHER, redirectUrl, null);
 
-        redirectServer.setHandler(redirectHandler);
-
-        redirectServer.start();
+        HttpServer redirectServer = startServer(redirectHandler);
 
         wagon.connect(new Repository("id", getRepositoryUrl(redirectServer)));
 
@@ -620,13 +627,13 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             String found = new String(Files.readAllBytes(tmpResult.toPath()));
             assertEquals("Hello, World!", found, "found:'" + found + "'");
 
-            checkHandlerResult(redirectHandler.handlerRequestResponses, HttpServletResponse.SC_SEE_OTHER);
-            checkHandlerResult(handler.handlerRequestResponses, HttpServletResponse.SC_OK);
+            checkHandlerResult(redirectHandler.handlerRequestResponses, HttpURLConnection.HTTP_SEE_OTHER);
+            checkHandlerResult(handler.handlerRequestResponses, HttpURLConnection.HTTP_OK);
         } finally {
             wagon.disconnect();
 
-            redirectServer.stop();
-            realServer.stop();
+            redirectServer.stop(0);
+            realServer.stop(0);
 
             tmpResult.delete();
         }
@@ -650,20 +657,14 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         Method setHttpHeaders = wagon.getClass().getMethod("setHttpHeaders", Properties.class);
         setHttpHeaders.invoke(wagon, headers);
 
-        Server realServer = new Server();
         TestHeaderHandler handler = new TestHeaderHandler();
-        realServer.setHandler(handler);
-        addConnector(realServer);
-        realServer.start();
+        HttpServer realServer = startServer(handler);
 
-        Server redirectServer = new Server();
-        addConnector(redirectServer);
         TestHeaderHandler redirectHandler = new TestHeaderHandler();
         // the redirecting server sits on another port and therefore is another origin than the real server
         RedirectRecordingHandler recordingRedirect = new RedirectRecordingHandler(
                 redirectHandler, getRedirectProtocol() + "://localhost:" + getLocalPort(realServer));
-        redirectServer.setHandler(recordingRedirect);
-        redirectServer.start();
+        HttpServer redirectServer = startServer(recordingRedirect);
 
         wagon.connect(new Repository("id", getRepositoryUrl(redirectServer)));
 
@@ -678,8 +679,8 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
                     "configured header must not be sent to the redirect target on another origin");
         } finally {
             wagon.disconnect();
-            redirectServer.stop();
-            realServer.stop();
+            redirectServer.stop(0);
+            realServer.stop(0);
             tmpResult.delete();
         }
     }
@@ -694,13 +695,10 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         Method setHttpHeaders = wagon.getClass().getMethod("setHttpHeaders", Properties.class);
         setHttpHeaders.invoke(wagon, headers);
 
-        Server server = new Server();
-        addConnector(server);
         TestHeaderHandler handler = new TestHeaderHandler();
         // redirect to a different path on the same server: same origin
         RedirectRecordingHandler redirecting = new RedirectRecordingHandler(handler, null);
-        server.setHandler(redirecting);
-        server.start();
+        HttpServer server = startServer(redirecting);
 
         wagon.connect(new Repository("id", getRepositoryUrl(server)));
 
@@ -715,7 +713,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
                     "configured header must be kept on a redirect within the same origin");
         } finally {
             wagon.disconnect();
-            server.stop();
+            server.stop(0);
             tmpResult.delete();
         }
     }
@@ -737,56 +735,39 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
      * the given other server or, when no base URL is given, on the same server, and delegates every other request to
      * the given handler so that the headers of the redirected request can be inspected.
      */
-    private static class RedirectRecordingHandler extends AbstractHandler {
-        private final AbstractHandler delegate;
+    private static class RedirectRecordingHandler implements HttpHandler {
+        private final TestHeaderHandler delegate;
 
         private final String redirectBaseUrl;
 
-        RedirectRecordingHandler(AbstractHandler delegate, String redirectBaseUrl) {
+        RedirectRecordingHandler(TestHeaderHandler delegate, String redirectBaseUrl) {
             this.delegate = delegate;
             this.redirectBaseUrl = redirectBaseUrl;
         }
 
-        public void handle(String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response)
-                throws IOException, ServletException {
-            if (!request.getRequestURI().startsWith("/redirected")) {
-                delegate.handle(target, baseRequest, request, response);
-                if (redirectBaseUrl == null) {
-                    response.reset();
-                    response.setStatus(HttpServletResponse.SC_SEE_OTHER);
-                    response.setHeader("Location", "/redirected" + request.getRequestURI());
-                    baseRequest.setHandled(true);
-                    return;
-                }
-                response.reset();
-                response.setStatus(HttpServletResponse.SC_SEE_OTHER);
-                response.setHeader("Location", redirectBaseUrl + "/redirected" + request.getRequestURI());
-                baseRequest.setHandled(true);
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            String path = exchange.getRequestURI().getRawPath();
+            if (path.startsWith("/redirected")) {
+                delegate.handle(exchange);
                 return;
             }
-            delegate.handle(target, baseRequest, request, response);
+            delegate.recordHeaders(exchange);
+            exchange.getResponseHeaders()
+                    .set("Location", (redirectBaseUrl == null ? "" : redirectBaseUrl) + "/redirected" + path);
+            respond(exchange, HttpURLConnection.HTTP_SEE_OTHER);
         }
     }
 
     @Test
     public void testRedirectPutFromStreamWithFullUrl() throws Exception {
-        Server realServer = new Server();
-
-        addConnector(realServer);
-
         File repositoryDirectory = getRepositoryDirectory();
         FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
         PutHandler putHandler = new PutHandler(repositoryDirectory);
 
-        realServer.setHandler(putHandler);
-
-        realServer.start();
-
-        Server redirectServer = new Server();
-
-        addConnector(redirectServer);
+        HttpServer realServer = startServer(putHandler);
 
         String protocol = getProtocol();
 
@@ -802,11 +783,9 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         String redirectUrl = protocol + "://localhost:" + getLocalPort(realServer);
 
         RedirectHandler redirectHandler =
-                new RedirectHandler("See Other", HttpServletResponse.SC_SEE_OTHER, redirectUrl, repositoryDirectory);
+                new RedirectHandler("See Other", HttpURLConnection.HTTP_SEE_OTHER, redirectUrl, repositoryDirectory);
 
-        redirectServer.setHandler(redirectHandler);
-
-        redirectServer.start();
+        HttpServer redirectServer = startServer(redirectHandler);
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -835,41 +814,31 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             }
 
         } finally {
-            realServer.stop();
-            redirectServer.stop();
+            realServer.stop(0);
+            redirectServer.stop(0);
         }
     }
 
     protected void checkRequestResponseForRedirectPutWithFullUrl(
             RedirectHandler redirectHandler, PutHandler putHandler) {
-        checkHandlerResult(redirectHandler.handlerRequestResponses, HttpServletResponse.SC_SEE_OTHER);
-        checkHandlerResult(putHandler.handlerRequestResponses, HttpServletResponse.SC_CREATED);
+        checkHandlerResult(redirectHandler.handlerRequestResponses, HttpURLConnection.HTTP_SEE_OTHER);
+        checkHandlerResult(putHandler.handlerRequestResponses, HttpURLConnection.HTTP_CREATED);
     }
 
     @Test
     public void testRedirectPutFromStreamRelativeUrl() throws Exception {
-        Server realServer = new Server();
-        addConnector(realServer);
         File repositoryDirectory = getRepositoryDirectory();
         FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
         PutHandler putHandler = new PutHandler(repositoryDirectory);
 
-        realServer.setHandler(putHandler);
-
-        realServer.start();
-
-        Server redirectServer = new Server();
-
-        addConnector(redirectServer);
+        HttpServer realServer = startServer(putHandler);
 
         RedirectHandler redirectHandler = new RedirectHandler(
-                "See Other", HttpServletResponse.SC_SEE_OTHER, "/redirectRequest/foo", repositoryDirectory);
+                "See Other", HttpURLConnection.HTTP_SEE_OTHER, "/redirectRequest/foo", repositoryDirectory);
 
-        redirectServer.setHandler(redirectHandler);
-
-        redirectServer.start();
+        HttpServer redirectServer = startServer(redirectHandler);
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -898,8 +867,8 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             }
 
         } finally {
-            realServer.stop();
-            redirectServer.stop();
+            realServer.stop(0);
+            redirectServer.stop(0);
         }
     }
 
@@ -907,8 +876,8 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             RedirectHandler redirectHandler, PutHandler putHandler) {
         checkHandlerResult(
                 redirectHandler.handlerRequestResponses,
-                HttpServletResponse.SC_SEE_OTHER,
-                HttpServletResponse.SC_CREATED);
+                HttpURLConnection.HTTP_SEE_OTHER,
+                HttpURLConnection.HTTP_CREATED);
         checkHandlerResult(putHandler.handlerRequestResponses);
     }
 
@@ -928,23 +897,13 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
     @Test
     public void testRedirectPutFileWithFullUrl() throws Exception {
-        Server realServer = new Server();
-
-        addConnector(realServer);
-
         File repositoryDirectory = getRepositoryDirectory();
         FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
         PutHandler putHandler = new PutHandler(repositoryDirectory);
 
-        realServer.setHandler(putHandler);
-
-        realServer.start();
-
-        Server redirectServer = new Server();
-
-        addConnector(redirectServer);
+        HttpServer realServer = startServer(putHandler);
 
         String protocol = getProtocol();
 
@@ -960,11 +919,9 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         String redirectUrl = protocol + "://localhost:" + getLocalPort(realServer);
 
         RedirectHandler redirectHandler =
-                new RedirectHandler("See Other", HttpServletResponse.SC_SEE_OTHER, redirectUrl, repositoryDirectory);
+                new RedirectHandler("See Other", HttpURLConnection.HTTP_SEE_OTHER, redirectUrl, repositoryDirectory);
 
-        redirectServer.setHandler(redirectHandler);
-
-        redirectServer.start();
+        HttpServer redirectServer = startServer(redirectHandler);
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -992,35 +949,25 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             }
 
         } finally {
-            realServer.stop();
-            redirectServer.stop();
+            realServer.stop(0);
+            redirectServer.stop(0);
         }
     }
 
     @Test
     public void testRedirectPutFileRelativeUrl() throws Exception {
-        Server realServer = new Server();
-        addConnector(realServer);
         File repositoryDirectory = getRepositoryDirectory();
         FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
         PutHandler putHandler = new PutHandler(repositoryDirectory);
 
-        realServer.setHandler(putHandler);
-
-        realServer.start();
-
-        Server redirectServer = new Server();
-
-        addConnector(redirectServer);
+        HttpServer realServer = startServer(putHandler);
 
         RedirectHandler redirectHandler = new RedirectHandler(
-                "See Other", HttpServletResponse.SC_SEE_OTHER, "/redirectRequest/foo", repositoryDirectory);
+                "See Other", HttpURLConnection.HTTP_SEE_OTHER, "/redirectRequest/foo", repositoryDirectory);
 
-        redirectServer.setHandler(redirectHandler);
-
-        redirectServer.start();
+        HttpServer redirectServer = startServer(redirectHandler);
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -1048,8 +995,8 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             }
 
         } finally {
-            realServer.stop();
-            redirectServer.stop();
+            realServer.stop(0);
+            redirectServer.stop(0);
         }
     }
 
@@ -1059,16 +1006,10 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         FileTestUtils.deleteDirectory(repositoryDirectory.toPath());
         repositoryDirectory.mkdirs();
 
-        Server redirectServer = new Server();
-
-        addConnector(redirectServer);
-
         RedirectHandler redirectHandler =
-                new RedirectHandler("See Other", HttpServletResponse.SC_SEE_OTHER, "/redirectRequest/foo", null);
+                new RedirectHandler("See Other", HttpURLConnection.HTTP_SEE_OTHER, "/redirectRequest/foo", null);
 
-        redirectServer.setHandler(redirectHandler);
-
-        redirectServer.start();
+        HttpServer redirectServer = startServer(redirectHandler);
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -1104,7 +1045,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             }
 
         } finally {
-            redirectServer.stop();
+            redirectServer.stop(0);
         }
     }
 
@@ -1112,7 +1053,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
      *
      */
     @SuppressWarnings("checkstyle:visibilitymodifier")
-    public static class RedirectHandler extends AbstractHandler {
+    public static class RedirectHandler implements HttpHandler {
         String reason;
 
         int retCode;
@@ -1121,7 +1062,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
         File repositoryDirectory;
 
-        public List<HandlerRequestResponse> handlerRequestResponses = new ArrayList<>();
+        public List<HandlerRequestResponse> handlerRequestResponses = Collections.synchronizedList(new ArrayList<>());
 
         RedirectHandler(String reason, int retCode, String redirectUrl, File repositoryDirectory) {
             this.reason = reason;
@@ -1130,47 +1071,28 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             this.repositoryDirectory = repositoryDirectory;
         }
 
-        public void handle(String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response)
-                throws IOException, ServletException {
-            if (request.getRequestURI().contains("redirectRequest")) {
-                PutHandler putHandler = new PutHandler(this.repositoryDirectory);
-                putHandler.handle(target, baseRequest, request, response);
-                handlerRequestResponses.add(
-                        new HandlerRequestResponse(request.getMethod(), response.getStatus(), request.getRequestURI()));
-                return;
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            String path = exchange.getRequestURI().getRawPath();
+            int status = this.retCode;
+            if (path.contains("redirectRequest")) {
+                status = new PutHandler(this.repositoryDirectory).store(exchange);
+            } else {
+                exchange.getResponseHeaders().set("Location", this.redirectUrl + path);
             }
-            response.setStatus(this.retCode);
-            response.setHeader("Location", this.redirectUrl + request.getRequestURI());
-            baseRequest.setHandled(true);
-
-            handlerRequestResponses.add(
-                    new HandlerRequestResponse(request.getMethod(), response.getStatus(), request.getRequestURI()));
+            // before the client can see the response
+            handlerRequestResponses.add(new HandlerRequestResponse(exchange.getRequestMethod(), status, path));
+            respond(exchange, status);
         }
     }
 
     private void runTestProxiedRequest(ProxyInfo proxyInfo, TestHeaderHandler handler) throws Exception {
-        // what an UGLY hack!
-        // but apparently jetty needs some time to free up resources
-        // <5s: broken test :(
-        Thread.sleep(5001L);
-
-        Server proxyServer = new Server();
-        ServerConnector serverConnector =
-                new ServerConnector(proxyServer, new HttpConnectionFactory(new HttpConfiguration()));
-        serverConnector.setHost("localhost");
-        proxyServer.addConnector(serverConnector);
-        proxyServer.setHandler(handler);
-
-        proxyServer.start();
+        HttpServer proxyServer = startServer(handler, null);
 
         proxyInfo.setPort(getLocalPort(proxyServer));
 
         System.out.println("start proxy on host/port " + proxyInfo.getHost() + "/" + proxyInfo.getPort()
                 + " with non proxyHosts " + proxyInfo.getNonProxyHosts());
-
-        while (!proxyServer.isRunning() || !proxyServer.isStarted()) {
-            Thread.sleep(10);
-        }
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -1195,26 +1117,13 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
                 wagon.disconnect();
             }
         } finally {
-            proxyServer.stop();
+            proxyServer.stop(0);
         }
     }
 
     private void runTestProxiedRequestWithProvider(ProxyInfoProvider proxyInfoProvider, TestHeaderHandler handler)
             throws Exception {
-        // what an UGLY hack!
-        // but apparently jetty needs some time to free up resources
-        // <5s: broken test :(
-        Thread.sleep(5001L);
-
-        Server proxyServer = new Server();
-        ServerConnector serverConnector =
-                new ServerConnector(proxyServer, new HttpConnectionFactory(new HttpConfiguration()));
-        serverConnector.setHost("localhost");
-        proxyServer.addConnector(serverConnector);
-
-        proxyServer.setHandler(handler);
-
-        proxyServer.start();
+        HttpServer proxyServer = startServer(handler, null);
 
         proxyInfoProvider.getProxyInfo(null).setPort(getLocalPort(proxyServer));
 
@@ -1222,10 +1131,6 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
                 + proxyInfoProvider.getProxyInfo(null).getHost() + "/"
                 + proxyInfoProvider.getProxyInfo(null).getPort() + " with non proxyHosts "
                 + proxyInfoProvider.getProxyInfo(null).getNonProxyHosts());
-
-        while (!proxyServer.isRunning() || !proxyServer.isStarted()) {
-            Thread.sleep(10);
-        }
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -1250,7 +1155,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
                 wagon.disconnect();
             }
         } finally {
-            proxyServer.stop();
+            proxyServer.stop(0);
         }
     }
 
@@ -1295,9 +1200,9 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
     public void runTestSecuredGet(AuthenticationInfo authInfo) throws Exception {
         String localRepositoryPath = FileTestUtils.getTestOutputDir().toString();
-        Server server = createSecurityServer(localRepositoryPath);
-
-        server.start();
+        TestSecurityHandler securityHandler = createSecurityHandler();
+        securityHandler.setHandler(new FileHandler(new File(localRepositoryPath)));
+        HttpServer server = startServer(securityHandler);
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -1319,19 +1224,11 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
             assertEquals("top secret", new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
 
-            /*
-             * We need to wait a bit for all Jetty workers/threads to complete their work. Otherwise,
-             * we may suffer from race conditions where handlerRequestResponses list is not completely
-             * populated and its premature iteration in testPreemptiveAuthenticationGet will lead to
-             * a test failure.
-             */
-            Thread.sleep(2000L);
-
-            TestSecurityHandler securityHandler = server.getChildHandlerByClass(TestSecurityHandler.class);
+            securityHandler.awaitRecords();
             testPreemptiveAuthenticationGet(securityHandler, supportPreemptiveAuthenticationGet());
 
         } finally {
-            server.stop();
+            server.stop(0);
         }
     }
 
@@ -1345,9 +1242,9 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
     public void runTestSecuredGetToStream(AuthenticationInfo authInfo) throws Exception {
         String localRepositoryPath = FileTestUtils.getTestOutputDir().toString();
-        Server server = createSecurityServer(localRepositoryPath);
-
-        server.start();
+        TestSecurityHandler securityHandler = createSecurityHandler();
+        securityHandler.setHandler(new FileHandler(new File(localRepositoryPath)));
+        HttpServer server = startServer(securityHandler);
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -1368,18 +1265,10 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
             assertEquals("top secret", out.toString("US-ASCII"));
 
-            /*
-             * We need to wait a bit for all Jetty workers/threads to complete their work. Otherwise,
-             * we may suffer from race conditions where handlerRequestResponses list is not completely
-             * populated and its premature iteration in testPreemptiveAuthenticationGet will lead to
-             * a test failure.
-             */
-            Thread.sleep(2000L);
-
-            TestSecurityHandler securityHandler = server.getChildHandlerByClass(TestSecurityHandler.class);
+            securityHandler.awaitRecords();
             testPreemptiveAuthenticationGet(securityHandler, supportPreemptiveAuthenticationGet());
         } finally {
-            server.stop();
+            server.stop(0);
         }
     }
 
@@ -1415,9 +1304,9 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
     public void runTestSecuredResourceExists(AuthenticationInfo authInfo) throws Exception {
         String localRepositoryPath = FileTestUtils.getTestOutputDir().toString();
-        Server server = createSecurityServer(localRepositoryPath);
-
-        server.start();
+        TestSecurityHandler securityHandler = createSecurityHandler();
+        securityHandler.setHandler(new FileHandler(new File(localRepositoryPath)));
+        HttpServer server = startServer(securityHandler);
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -1437,86 +1326,56 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
                 wagon.disconnect();
             }
         } finally {
-            server.stop();
+            server.stop(0);
         }
     }
 
-    private Server createSecurityServer(String localRepositoryPath) {
-        Server server = new Server();
-
-        SecurityHandler sh = createSecurityHandler();
-
-        ServletContextHandler root =
-                new ServletContextHandler(ServletContextHandler.SESSIONS | ServletContextHandler.SECURITY);
-        root.setResourceBase(localRepositoryPath);
-        root.setSecurityHandler(sh);
-        ServletHolder servletHolder = new ServletHolder(new DefaultServlet());
-        root.addServlet(servletHolder, "/*");
-
-        server.setHandler(root);
-        addConnector(server);
-        return server;
+    private static String getReasonPhrase(int status) {
+        switch (status) {
+            case HttpURLConnection.HTTP_FORBIDDEN:
+                return "Forbidden";
+            case HttpURLConnection.HTTP_NOT_FOUND:
+                return "Not Found";
+            case HttpURLConnection.HTTP_INTERNAL_ERROR:
+                return "Internal Server Error";
+            default:
+                throw new IllegalArgumentException("No reason phrase for status " + status);
+        }
     }
 
-    private Server createStatusServer(int status) {
-        Server server = new Server();
-        StatusHandler handler = new StatusHandler();
-        handler.setStatusToReturn(status);
-        server.setHandler(handler);
-        addConnector(server);
-        return server;
+    /**
+     * Answers the first request with 429 and every later one with 500.
+     */
+    private HttpServer startTooManyRequestsServer() throws Exception {
+        AtomicBoolean called = new AtomicBoolean();
+        return startServer(exchange -> respond(
+                exchange, called.getAndSet(true) ? HttpURLConnection.HTTP_INTERNAL_ERROR : SC_TOO_MANY_REQUESTS));
     }
 
-    private String writeTestFile(File parent, String child, String compressionType) throws IOException {
+    /**
+     * Writes a file and a compressed one with other content, which tells whether the compressed file was used.
+     *
+     * @return the content of the compressed file
+     */
+    private String writeTestFile(File parent, String child) throws IOException {
         File file = new File(parent, child);
         file.getParentFile().mkdirs();
         file.deleteOnExit();
-        OutputStream out = new FileOutputStream(file);
-        try {
-            out.write(child.getBytes());
-            // Pad uncompressed file so compressed.length() < uncompressed.length()
-            // (Jetty 9.4 ResourceService only serves precompressed files if compressed size is smaller)
-            for (int i = 0; i < 100; i++) {
-                out.write(child.getBytes());
-            }
-        } finally {
-            out.close();
-        }
+        Files.write(file.toPath(), child.getBytes(StandardCharsets.UTF_8));
 
-        String ext = "";
-        if ("gzip".equals(compressionType)) {
-            ext = ".gz";
-        }
-        if ("deflate".equals(compressionType)) {
-            ext = ".deflate";
-        }
-
-        file = new File(parent, child + ext);
-        file.deleteOnExit();
-        String content;
-        out = new FileOutputStream(file);
-        if ("gzip".equals(compressionType)) {
-            out = new GZIPOutputStream(out);
-        }
-        if ("deflate".equals(compressionType)) {
-            out = new DeflaterOutputStream(out);
-        }
-        try {
-            // write out different data than non-compressed file, so we can
-            // assert the compressed version was returned
-            content = file.getAbsolutePath();
+        File compressed = new File(parent, child + ".gz");
+        compressed.deleteOnExit();
+        String content = compressed.getAbsolutePath();
+        try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(compressed.toPath()))) {
             out.write(content.getBytes());
-        } finally {
-            out.close();
         }
-
         return content;
     }
 
     @Test
     public void testPutForbidden() throws Exception {
         try {
-            runTestPut(HttpServletResponse.SC_FORBIDDEN);
+            runTestPut(HttpURLConnection.HTTP_FORBIDDEN);
             fail();
         } catch (AuthorizationException e) {
             assertTrue(true);
@@ -1526,7 +1385,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     @Test
     public void testPut404() throws Exception {
         try {
-            runTestPut(HttpServletResponse.SC_NOT_FOUND);
+            runTestPut(HttpURLConnection.HTTP_NOT_FOUND);
             fail();
         } catch (ResourceDoesNotExistException e) {
             assertTrue(true);
@@ -1536,7 +1395,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     @Test
     public void testPut500() throws Exception {
         try {
-            runTestPut(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            runTestPut(HttpURLConnection.HTTP_INTERNAL_ERROR);
             fail();
         } catch (TransferFailedException e) {
             assertTrue(true);
@@ -1549,27 +1408,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         try {
 
             StreamingWagon wagon = (StreamingWagon) getWagon();
-            Server server = new Server();
-            final AtomicBoolean called = new AtomicBoolean();
-
-            AbstractHandler handler = new AbstractHandler() {
-                public void handle(
-                        String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response)
-                        throws IOException, ServletException {
-                    if (called.get()) {
-                        response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-                        baseRequest.setHandled(true);
-                    } else {
-                        called.set(true);
-                        response.setStatus(SC_TOO_MANY_REQUESTS);
-                        baseRequest.setHandled(true);
-                    }
-                }
-            };
-
-            server.setHandler(handler);
-            addConnector(server);
-            server.start();
+            HttpServer server = startTooManyRequestsServer();
 
             wagon.connect(new Repository("id", getRepositoryUrl(server)));
 
@@ -1583,7 +1422,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             } finally {
                 wagon.disconnect();
 
-                server.stop();
+                server.stop(0);
 
                 tempFile.delete();
             }
@@ -1596,8 +1435,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     private void runTestPut(int status) throws Exception {
         StreamingWagon wagon = (StreamingWagon) getWagon();
 
-        Server server = createStatusServer(status);
-        server.start();
+        HttpServer server = startServer(exchange -> respond(exchange, status));
 
         wagon.connect(new Repository("id", getRepositoryUrl(server)));
 
@@ -1607,7 +1445,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
         String baseUrl = getRepositoryUrl(server);
         String resourceName = "resource";
-        String serverReasonPhrase = HttpStatus.getCode(status).getMessage();
+        String serverReasonPhrase = getReasonPhrase(status);
 
         try {
             wagon.put(tempFile, resourceName);
@@ -1618,7 +1456,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         } finally {
             wagon.disconnect();
 
-            server.stop();
+            server.stop(0);
 
             tempFile.delete();
         }
@@ -1661,16 +1499,12 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
     public void runTestSecuredPut(AuthenticationInfo authInfo, int putNumber) throws Exception {
         String localRepositoryPath = FileTestUtils.getTestOutputDir().toString();
-        Server server = new Server();
-
         TestSecurityHandler sh = createSecurityHandler();
 
         PutHandler putHandler = new PutHandler(new File(localRepositoryPath));
 
         sh.setHandler(putHandler);
-        server.setHandler(sh);
-        addConnector(server);
-        server.start();
+        HttpServer server = startServer(sh);
 
         StreamingWagon wagon = (StreamingWagon) getWagon();
         Repository testRepository = new Repository("id", getRepositoryUrl(server));
@@ -1697,9 +1531,10 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             }
         } finally {
             wagon.disconnect();
-            server.stop();
+            server.stop(0);
         }
         assertEquals(putNumber, putHandler.putCallNumber);
+        sh.awaitRecords();
         testPreemptiveAuthenticationPut(sh, supportPreemptiveAuthenticationPut());
     }
 
@@ -1722,20 +1557,12 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     public void runTestSecuredPutFromStream(AuthenticationInfo authInfo, int putNumber, boolean addSecurityHandler)
             throws Exception {
         String localRepositoryPath = FileTestUtils.getTestOutputDir().toString();
-        Server server = new Server();
-
         TestSecurityHandler sh = createSecurityHandler();
 
         PutHandler putHandler = new PutHandler(new File(localRepositoryPath));
 
-        if (addSecurityHandler) {
-            sh.setHandler(putHandler);
-            server.setHandler(sh);
-        } else {
-            server.setHandler(putHandler);
-        }
-        addConnector(server);
-        server.start();
+        sh.setHandler(putHandler);
+        HttpServer server = startServer(addSecurityHandler ? sh : putHandler);
 
         StreamingWagon wagon = (StreamingWagon) getWagon();
         Repository testRepository = new Repository("id", getRepositoryUrl(server));
@@ -1766,10 +1593,11 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             }
         } finally {
             wagon.disconnect();
-            server.stop();
+            server.stop(0);
         }
         assertEquals(putNumber, putHandler.putCallNumber);
         if (addSecurityHandler) {
+            sh.awaitRecords();
             testPreemptiveAuthenticationPut(sh, supportPreemptiveAuthenticationPut());
         }
 
@@ -1788,11 +1616,11 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     protected abstract boolean supportProxyPreemptiveAuthentication();
 
     public void testPreemptiveAuthenticationGet(TestSecurityHandler sh, boolean preemptive) {
-        testPreemptiveAuthentication(sh, preemptive, HttpServletResponse.SC_OK);
+        testPreemptiveAuthentication(sh, preemptive, HttpURLConnection.HTTP_OK);
     }
 
     public void testPreemptiveAuthenticationPut(TestSecurityHandler sh, boolean preemptive) {
-        testPreemptiveAuthentication(sh, preemptive, HttpServletResponse.SC_CREATED);
+        testPreemptiveAuthentication(sh, preemptive, HttpURLConnection.HTTP_CREATED);
     }
 
     public void testPreemptiveAuthentication(TestSecurityHandler sh, boolean preemptive, int statusCode) {
@@ -1804,24 +1632,8 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
         } else {
             assertEquals(
                     2, sh.handlerRequestResponses.size(), "not 2 security handler use " + sh.handlerRequestResponses);
-            assertEquals(HttpServletResponse.SC_UNAUTHORIZED, sh.handlerRequestResponses.get(0).responseCode);
+            assertEquals(HttpURLConnection.HTTP_UNAUTHORIZED, sh.handlerRequestResponses.get(0).responseCode);
             assertEquals(statusCode, sh.handlerRequestResponses.get(1).responseCode);
-        }
-    }
-
-    static class StatusHandler extends AbstractHandler {
-        private int status;
-
-        public void setStatusToReturn(int status) {
-            this.status = status;
-        }
-
-        public void handle(String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response)
-                throws IOException, ServletException {
-            if (status != 0) {
-                response.setStatus(status);
-                baseRequest.setHandled(true);
-            }
         }
     }
 
@@ -1855,70 +1667,76 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
      *
      */
     @SuppressWarnings("checkstyle:visibilitymodifier")
-    public static class PutHandler extends AbstractHandler {
+    public static class PutHandler implements HttpHandler {
         private final File resourceBase;
 
-        public List<DeployedResource> deployedResources = new ArrayList<>();
+        public List<DeployedResource> deployedResources = Collections.synchronizedList(new ArrayList<>());
 
         public int putCallNumber = 0;
 
-        public List<HandlerRequestResponse> handlerRequestResponses = new ArrayList<>();
+        public List<HandlerRequestResponse> handlerRequestResponses = Collections.synchronizedList(new ArrayList<>());
 
         public PutHandler(File repositoryDirectory) {
             this.resourceBase = repositoryDirectory;
         }
 
-        public void handle(String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response)
-                throws IOException, ServletException {
-            if (baseRequest.isHandled() || !"PUT".equals(baseRequest.getMethod())) {
-                return;
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            int status = store(exchange);
+            if (status == HttpURLConnection.HTTP_CREATED) {
+                // before the client can see the response
+                handlerRequestResponses.add(new HandlerRequestResponse(
+                        exchange.getRequestMethod(),
+                        status,
+                        exchange.getRequestURI().getRawPath()));
+            }
+            respond(exchange, status);
+        }
+
+        /**
+         * Stores the body of a {@code PUT} request. Other requests, such as {@code MKCOL}, have no effect.
+         *
+         * @return the status of the response
+         */
+        private int store(HttpExchange exchange) throws IOException {
+            if (!"PUT".equals(exchange.getRequestMethod())) {
+                return HttpURLConnection.HTTP_OK;
             }
 
-            baseRequest.setHandled(true);
-
-            File file = new File(resourceBase, URLDecoder.decode(request.getPathInfo()));
+            File file = new File(resourceBase, exchange.getRequestURI().getPath());
             file.getParentFile().mkdirs();
-            try (InputStream in = request.getInputStream();
-                    OutputStream out = new FileOutputStream(file)) {
-                IO.copy(in, out);
-            }
+            Files.write(file.toPath(), readFully(exchange.getRequestBody()));
             putCallNumber++;
             DeployedResource deployedResource = new DeployedResource();
 
-            deployedResource.httpMethod = request.getMethod();
-            deployedResource.requestUri = request.getRequestURI();
-            deployedResource.transferEncoding = request.getHeader("Transfer-Encoding");
-            deployedResource.contentLength = request.getHeader("Content-Length");
+            deployedResource.httpMethod = exchange.getRequestMethod();
+            deployedResource.requestUri = exchange.getRequestURI().getRawPath();
+            deployedResource.transferEncoding = exchange.getRequestHeaders().getFirst("Transfer-Encoding");
+            deployedResource.contentLength = exchange.getRequestHeaders().getFirst("Content-Length");
             deployedResources.add(deployedResource);
-
-            response.setStatus(HttpServletResponse.SC_CREATED);
-
-            handlerRequestResponses.add(new HandlerRequestResponse(
-                    request.getMethod(), ((Response) response).getStatus(), request.getRequestURI()));
+            return HttpURLConnection.HTTP_CREATED;
         }
     }
 
     private static class AuthorizingProxyHandler extends TestHeaderHandler {
 
-        List<HandlerRequestResponse> handlerRequestResponses = new ArrayList<>();
+        List<HandlerRequestResponse> handlerRequestResponses = Collections.synchronizedList(new ArrayList<>());
 
-        public void handle(String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response)
-                throws IOException, ServletException {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
             System.out.println(" handle proxy request");
-            if (request.getHeader("Proxy-Authorization") == null) {
-                handlerRequestResponses.add(new HandlerRequestResponse(
-                        request.getMethod(),
-                        HttpServletResponse.SC_PROXY_AUTHENTICATION_REQUIRED,
-                        request.getRequestURI()));
-                response.setStatus(HttpServletResponse.SC_PROXY_AUTHENTICATION_REQUIRED);
-                response.addHeader("Proxy-Authenticate", "Basic realm=\"Squid proxy-caching web server\"");
-
-                baseRequest.setHandled(true);
-                return;
-            }
+            boolean authorized = exchange.getRequestHeaders().containsKey("Proxy-Authorization");
             handlerRequestResponses.add(new HandlerRequestResponse(
-                    request.getMethod(), HttpServletResponse.SC_OK, request.getRequestURI()));
-            super.handle(target, baseRequest, request, response);
+                    exchange.getRequestMethod(),
+                    authorized ? HttpURLConnection.HTTP_OK : HttpURLConnection.HTTP_PROXY_AUTH,
+                    exchange.getRequestURI().getRawPath()));
+            if (authorized) {
+                super.handle(exchange);
+            } else {
+                exchange.getResponseHeaders()
+                        .set("Proxy-Authenticate", "Basic realm=\"Squid proxy-caching web server\"");
+                respond(exchange, HttpURLConnection.HTTP_PROXY_AUTH);
+            }
         }
     }
 
@@ -1926,82 +1744,78 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
      *
      */
     @SuppressWarnings("checkstyle:visibilitymodifier")
-    private static class TestHeaderHandler extends AbstractHandler {
-        public Map<String, String> headers = Collections.emptyMap();
+    private static class TestHeaderHandler implements HttpHandler {
+        public volatile Map<String, String> headers = Collections.emptyMap();
 
-        public List<HandlerRequestResponse> handlerRequestResponses = new ArrayList<>();
+        public List<HandlerRequestResponse> handlerRequestResponses = Collections.synchronizedList(new ArrayList<>());
 
         TestHeaderHandler() {}
 
-        public void handle(
-                String target, Request baseRrequest, HttpServletRequest request, HttpServletResponse response)
-                throws IOException, ServletException {
-            headers = new HashMap<>();
-            for (Enumeration<String> e = baseRrequest.getHeaderNames(); e.hasMoreElements(); ) {
-                String name = e.nextElement();
-                Enumeration headerValues = baseRrequest.getHeaders(name);
-                // as per HTTP spec http://www.w3.org/Protocols/rfc2616/rfc2616-sec4.html
-                // multiple values for the same header key are concatenated separated by comma
-                // otherwise we wouldn't notice headers with same key added multiple times
-                StringBuffer combinedHeaderValue = new StringBuffer();
-                for (int i = 0; headerValues.hasMoreElements(); i++) {
-                    if (i > 0) {
-                        combinedHeaderValue.append(",");
-                    }
-                    combinedHeaderValue.append(headerValues.nextElement());
-                }
-                headers.put(name, combinedHeaderValue.toString());
-            }
+        void recordHeaders(HttpExchange exchange) {
+            // the server changes the case of the names
+            Map<String, String> received = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            // multiple values for the same header key are concatenated separated by comma
+            // otherwise we wouldn't notice headers with same key added multiple times
+            exchange.getRequestHeaders().forEach((name, values) -> received.put(name, String.join(",", values)));
+            headers = received;
+        }
 
-            response.setContentType("text/plain");
-            response.setStatus(HttpServletResponse.SC_OK);
-            response.getWriter().print("Hello, World!");
-
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            recordHeaders(exchange);
             handlerRequestResponses.add(new HandlerRequestResponse(
-                    baseRrequest.getMethod(), ((Response) response).getStatus(), baseRrequest.getRequestURI()));
+                    exchange.getRequestMethod(),
+                    HttpURLConnection.HTTP_OK,
+                    exchange.getRequestURI().getRawPath()));
 
-            baseRrequest.setHandled(true);
+            exchange.getResponseHeaders().set("Content-Type", "text/plain");
+            respond(exchange, HttpURLConnection.HTTP_OK, "Hello, World!".getBytes(StandardCharsets.US_ASCII));
         }
     }
 
     protected TestSecurityHandler createSecurityHandler() {
-        Constraint constraint = new Constraint();
-        constraint.setName(Constraint.__BASIC_AUTH);
-        constraint.setRoles(new String[] {"admin"});
-        constraint.setAuthenticate(true);
-
-        ConstraintMapping cm = new ConstraintMapping();
-        cm.setConstraint(constraint);
-        cm.setPathSpec("/*");
-
-        TestSecurityHandler sh = new TestSecurityHandler();
-        HashLoginService hashLoginService = new HashLoginService("MyRealm");
-        UserStore userStore = new UserStore();
-        userStore.addUser("user", new Password("secret"), new String[] {"admin"});
-        hashLoginService.setUserStore(userStore);
-        sh.setLoginService(hashLoginService);
-        sh.setConstraintMappings(new ConstraintMapping[] {cm});
-        sh.setAuthenticator(new BasicAuthenticator());
-        return sh;
+        return new TestSecurityHandler();
     }
 
     /**
      *
      */
     @SuppressWarnings("checkstyle:visibilitymodifier")
-    public static class TestSecurityHandler extends ConstraintSecurityHandler {
+    public static class TestSecurityHandler implements HttpHandler {
+        private static final String CREDENTIALS =
+                "Basic " + Base64.getEncoder().encodeToString("user:secret".getBytes(StandardCharsets.US_ASCII));
 
-        public List<HandlerRequestResponse> handlerRequestResponses = new ArrayList<>();
+        public List<HandlerRequestResponse> handlerRequestResponses = Collections.synchronizedList(new ArrayList<>());
+
+        private HttpHandler handler;
+
+        /**
+         * Sets the handler of the requests with the credentials of the user {@code user}.
+         */
+        public void setHandler(HttpHandler handler) {
+            this.handler = handler;
+        }
 
         @Override
-        public void handle(String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response)
-                throws IOException, ServletException {
-            String method = request.getMethod();
-            super.handle(target, baseRequest, request, response);
-
-            handlerRequestResponses.add(
-                    new HandlerRequestResponse(method, ((Response) response).getStatus(), request.getRequestURI()));
+        public synchronized void handle(HttpExchange exchange) throws IOException {
+            String method = exchange.getRequestMethod();
+            String path = exchange.getRequestURI().getRawPath();
+            if (CREDENTIALS.equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                handler.handle(exchange);
+                handlerRequestResponses.add(new HandlerRequestResponse(method, exchange.getResponseCode(), path));
+            } else {
+                handlerRequestResponses.add(
+                        new HandlerRequestResponse(method, HttpURLConnection.HTTP_UNAUTHORIZED, path));
+                exchange.getResponseHeaders().set("WWW-Authenticate", "Basic realm=\"MyRealm\"");
+                respond(exchange, HttpURLConnection.HTTP_UNAUTHORIZED);
+            }
         }
+
+        /**
+         * Waits for the record of a request that is already answered, by taking the lock of
+         * {@link #handle(HttpExchange)}.
+         */
+        synchronized void awaitRecords() {}
     }
 
     /**
@@ -2054,7 +1868,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             String reasonPhrase;
             String assertMessageForBadMessage = "exception message not described properly";
             switch (forStatusCode) {
-                case HttpServletResponse.SC_NOT_FOUND:
+                case HttpURLConnection.HTTP_NOT_FOUND:
                     // TODO: add test for 410: Gone?
                     assertTrue(
                             e instanceof ResourceDoesNotExistException,
@@ -2068,7 +1882,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
                             assertMessageForBadMessage);
                     break;
 
-                case HttpServletResponse.SC_UNAUTHORIZED:
+                case HttpURLConnection.HTTP_UNAUTHORIZED:
                     // FIXME assumes Wagon.get()/put() returning 401 instead of Wagon.connect()
                     assertTrue(
                             e instanceof AuthorizationException,
@@ -2084,7 +1898,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
                             assertMessageForBadMessage);
                     break;
 
-                case HttpServletResponse.SC_PROXY_AUTHENTICATION_REQUIRED:
+                case HttpURLConnection.HTTP_PROXY_AUTH:
                     assertTrue(
                             e instanceof AuthorizationException,
                             "407 Proxy authentication required should throw AuthorizationException");
@@ -2097,7 +1911,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
                             assertMessageForBadMessage);
                     break;
 
-                case HttpServletResponse.SC_FORBIDDEN:
+                case HttpURLConnection.HTTP_FORBIDDEN:
                     assertTrue(
                             e instanceof AuthorizationException, "403 Forbidden should throw AuthorizationException");
                     reasonPhrase = (forReasonPhrase == null || forReasonPhrase.isEmpty())
@@ -2114,7 +1928,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
                             e instanceof TransferFailedException,
                             "transfer failures should at least be wrapped in a TransferFailedException");
                     assertTrue(
-                            forStatusCode >= HttpServletResponse.SC_BAD_REQUEST,
+                            forStatusCode >= HttpURLConnection.HTTP_BAD_REQUEST,
                             "expected status code for transfer failures should be >= 400");
                     reasonPhrase = forReasonPhrase == null ? "" : " " + forReasonPhrase;
                     assertEquals(

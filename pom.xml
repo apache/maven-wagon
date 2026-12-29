@@ -236,13 +236,6 @@ under the License.
         <version>2.22.0</version>
       </dependency>
 
-      <dependency>
-        <groupId>org.eclipse.jetty</groupId>
-        <artifactId>jetty-bom</artifactId>
-        <version>9.4.58.v20250814</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
       <!-- test-only transitives of ftpserver, sshd-git and maven-scm-test with known advisories -->
       <dependency>
         <groupId>org.apache.mina</groupId>
@@ -273,11 +266,6 @@ under the License.
         <groupId>org.codehaus.plexus</groupId>
         <artifactId>plexus-archiver</artifactId>
         <version>4.16.1</version>
-      </dependency>
-      <dependency>
-        <groupId>javax.servlet</groupId>
-        <artifactId>javax.servlet-api</artifactId>
-        <version>4.0.1</version>
       </dependency>
       <dependency>
         <groupId>org.mockito</groupId>

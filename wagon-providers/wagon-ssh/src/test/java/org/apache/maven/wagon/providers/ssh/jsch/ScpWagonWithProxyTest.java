@@ -20,14 +20,16 @@ package org.apache.maven.wagon.providers.ssh.jsch;
 
 import javax.inject.Inject;
 import javax.inject.Named;
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.maven.wagon.Wagon;
 import org.apache.maven.wagon.authentication.AuthenticationException;
@@ -37,16 +39,9 @@ import org.codehaus.plexus.ContainerConfiguration;
 import org.codehaus.plexus.PlexusConstants;
 import org.codehaus.plexus.testing.PlexusTest;
 import org.codehaus.plexus.testing.PlexusTestConfiguration;
-import org.eclipse.jetty.server.Handler;
-import org.eclipse.jetty.server.HttpConfiguration;
-import org.eclipse.jetty.server.HttpConnectionFactory;
-import org.eclipse.jetty.server.Request;
-import org.eclipse.jetty.server.Server;
-import org.eclipse.jetty.server.ServerConnector;
-import org.eclipse.jetty.server.handler.AbstractHandler;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -68,40 +63,33 @@ public class ScpWagonWithProxyTest implements PlexusTestConfiguration {
 
     @Test
     public void testHttpProxy() throws Exception {
-        handled = false;
-        Handler handler = new AbstractHandler() {
-            public void handle(
-                    String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response)
-                    throws IOException, ServletException {
-                assertEquals("CONNECT", request.getMethod());
+        try (ServerSocket serverSocket = new ServerSocket(0, 50, InetAddress.getByName("localhost"))) {
+            FutureTask<String> request = new FutureTask<>(() -> {
+                try (Socket socket = serverSocket.accept();
+                        BufferedReader reader = new BufferedReader(
+                                new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII))) {
+                    return reader.readLine();
+                }
+            });
+            Thread proxy = new Thread(request);
+            proxy.setDaemon(true);
+            proxy.start();
 
-                handled = true;
-                baseRequest.setHandled(true);
+            ProxyInfo proxyInfo = new ProxyInfo();
+            proxyInfo.setHost("localhost");
+            proxyInfo.setPort(serverSocket.getLocalPort());
+            proxyInfo.setType("http");
+            proxyInfo.setNonProxyHosts(null);
+
+            try {
+                assertThrows(
+                        AuthenticationException.class,
+                        () -> wagon.connect(new Repository("id", "scp://localhost/tmp"), proxyInfo));
+            } finally {
+                wagon.disconnect();
             }
-        };
-
-        Server server = new Server();
-        ServerConnector connector = new ServerConnector(server, new HttpConnectionFactory(new HttpConfiguration()));
-        connector.setHost("localhost");
-        server.addConnector(connector);
-        server.setHandler(handler);
-        server.start();
-
-        int port = connector.getLocalPort();
-        ProxyInfo proxyInfo = new ProxyInfo();
-        proxyInfo.setHost("localhost");
-        proxyInfo.setPort(port);
-        proxyInfo.setType("http");
-        proxyInfo.setNonProxyHosts(null);
-
-        try {
-            wagon.connect(new Repository("id", "scp://localhost/tmp"), proxyInfo);
-            fail();
-        } catch (AuthenticationException e) {
-            assertTrue(handled);
-        } finally {
-            wagon.disconnect();
-            server.stop();
+            String requestLine = request.get(10, TimeUnit.SECONDS);
+            assertTrue(requestLine.startsWith("CONNECT "), requestLine);
         }
     }
 

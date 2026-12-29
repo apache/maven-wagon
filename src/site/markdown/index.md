@@ -91,6 +91,17 @@ the `HttpExchange`. The server sends whole files only: no directory listings, no
 | `ErrorCodeServlet`, `ServletExceptionServlet` | `ErrorCodeHandler` |
 | `addFilter()` and the filters | none, a handler can inspect the requests for its path, but it replaces the files there |
 
+`HttpWagonTestCase` in `wagon-provider-test` uses the HTTP server of the JDK, and the artifact no longer depends
+on Jetty and the Servlet API. 3.6 has the replacements of the methods too, so these tests can change before the
+upgrade. Subclasses of the handlers have to change with it.
+
+| 3.6 | 4.0 |
+|---|---|
+| `createContext(Server, File)` | `createRepositoryHandler(File)` |
+| `addConnector(Server)` for TLS | `getServerSslContext()` |
+| `getLocalPort(Server)`, `getRepositoryUrl(Server)` | `getTestRepositoryPort()` for the port of the repository |
+| `PutHandler`, `RedirectHandler` and `TestSecurityHandler` are Jetty handlers | they implement `com.sun.net.httpserver.HttpHandler` |
+
 # Upgrade from 3.5.3
 
 For a direct upgrade, apply the HTTP changes above and check each item below.
