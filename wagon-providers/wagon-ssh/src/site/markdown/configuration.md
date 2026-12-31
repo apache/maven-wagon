@@ -38,7 +38,7 @@ Set these elements in the `<configuration>` of the matching `<server>` in `setti
 <server>
   <id>ssh.server.id</id>
   <username>deploy</username>
-  <privateKey>/home/deploy/.ssh/id_ed25519</privateKey>
+  <privateKey>/home/deploy/.ssh/id_ecdsa</privateKey>
   <configuration>
     <strictHostKeyChecking>yes</strictHostKeyChecking>
   </configuration>
@@ -55,8 +55,7 @@ A key file named in `<privateKey>`, with its `<passphrase>`, is the only key the
 these in order:
 
 1. The keys held by an SSH agent.
-1. The key file `id_ed25519`, `id_ecdsa` or `id_rsa` in `~/.ssh`. On a Java runtime without Ed25519, `id_ed25519` comes
-   last.
+1. The first of `id_ecdsa`, `id_rsa` and `id_ed25519` that exists in `~/.ssh`.
 
 A server limits the number of login attempts. If the agent holds several other keys, the server can disconnect before the
 key file is tried; name the key in `<privateKey>` then.
