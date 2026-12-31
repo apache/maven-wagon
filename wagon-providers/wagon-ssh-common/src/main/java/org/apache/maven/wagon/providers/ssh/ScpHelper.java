@@ -28,8 +28,6 @@ import java.nio.file.FileVisitOption;
 import java.nio.file.Files;
 import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
-import java.security.KeyFactory;
-import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -110,46 +108,11 @@ public class ScpHelper {
     }
 
     /**
-     * The key types <code>ssh-keygen</code> produces, most recent first. <code>id_dsa</code> is not among
-     * them: ssh-dss has been disabled by default in OpenSSH for years, so a DSA key is the one least likely
-     * to be accepted by the server we are about to reach.
+     * The default key files to look for, in order. Ed25519 comes last because NIST deprecated curves below
+     * 384 bits, so a replacement key wins over an old <code>id_ed25519</code> next to it. <code>id_dsa</code>
+     * is not among them: OpenSSH no longer accepts DSA keys.
      */
-    private static final String[] PRIVATE_KEY_NAMES = {"id_ed25519", "id_ecdsa", "id_rsa"};
-
-    /**
-     * The same names, with Ed25519 demoted to last. Used when this runtime cannot do Ed25519, so that a key
-     * it can actually use wins -- while still falling back to <code>id_ed25519</code> when that is the only
-     * key present, which is the right answer for wagon-ssh-external, where the host's own
-     * <code>scp</code> does the cryptography and the JVM's capabilities do not apply.
-     */
-    private static final String[] PRIVATE_KEY_NAMES_WITHOUT_ED25519 = {"id_ecdsa", "id_rsa", "id_ed25519"};
-
-    /**
-     * The names to look for, in order. Package-private so both orderings can be tested on any runtime.
-     */
-    static String[] preferredPrivateKeyNames(boolean ed25519Available) {
-        return ed25519Available ? PRIVATE_KEY_NAMES : PRIVATE_KEY_NAMES_WITHOUT_ED25519;
-    }
-
-    /**
-     * Whether this runtime can use an Ed25519 key. The JDK grew EdDSA in Java 15; before that a provider
-     * such as Bouncy Castle has to supply it, which JSch will use when it is on the class path.
-     */
-    private static boolean isEd25519Available() {
-        try {
-            KeyFactory.getInstance("Ed25519");
-            return true;
-        } catch (NoSuchAlgorithmException e) {
-            // not in this JDK; a provider may still supply it
-        }
-
-        try {
-            Class.forName("org.bouncycastle.jce.provider.BouncyCastleProvider");
-            return true;
-        } catch (ClassNotFoundException e) {
-            return false;
-        }
-    }
+    private static final String[] PRIVATE_KEY_NAMES = {"id_ecdsa", "id_rsa", "id_ed25519"};
 
     private static File findPrivateKey() {
         String privateKeyDirectory = System.getProperty("wagon.privateKeyDirectory");
@@ -158,7 +121,7 @@ public class ScpHelper {
             privateKeyDirectory = System.getProperty("user.home");
         }
 
-        for (String name : preferredPrivateKeyNames(isEd25519Available())) {
+        for (String name : PRIVATE_KEY_NAMES) {
             File privateKey = new File(privateKeyDirectory, ".ssh/" + name);
             if (privateKey.exists()) {
                 return privateKey;
