@@ -104,6 +104,9 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
   to connect and 30 minutes to read. Set `connectionTimeout` to choose a value.
 - **Shaded HTTP provider.** The `shaded` jar of `wagon-http` contains Commons Codec 1.11 instead of 1.15, so relocated
   classes such as `Base16` are gone. Code which needs Commons Codec should depend on it directly.
+- **HTTPS host names.** A wildcard in a certificate matches only one label: `*.example.com` is valid for
+  `a.example.com`, but no longer for `a.b.example.com`. If a certificate has subject alternative names, an IP address in
+  a repository URL has to be one of them.
 - **Basic authentication.** A `basicAuth` realm of `ANY` matches any realm.
 - **SSH authentication** uses only the key named in `settings.xml` if there is one. Otherwise it tries the keys of the
   SSH agent and then a default key file, which is the first of `id_ecdsa`, `id_rsa` and `id_ed25519` that

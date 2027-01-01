@@ -396,7 +396,8 @@ starts — on the command line, or in `MAVEN_OPTS`.
 | `https.cipherSuites` | — | comma-separated list of enabled cipher suites |
 
 Without `maven.wagon.http.ssl.insecure`, the default JSSE socket factory is used with
-HttpClient's browser-compatible hostname verifier.
+HttpClient's default hostname verifier. A wildcard in a certificate stands for one label of
+the host name.
 
 ### Retries
 
