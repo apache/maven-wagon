@@ -31,7 +31,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.StringTokenizer;
+import java.util.UUID;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
 import org.apache.maven.wagon.AbstractWagon;
 import org.apache.maven.wagon.CommandExecutionException;
@@ -94,6 +96,9 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
 
     private static final int SSH_FATAL_EXIT_CODE = 255;
 
+    /** a character of a path that a shell could read as something else */
+    private static final Pattern SPECIAL_CHARACTER = Pattern.compile("[^\\p{L}\\p{N}/._~@%+=:,-]");
+
     // ----------------------------------------------------------------------
     //
     // ----------------------------------------------------------------------
@@ -101,6 +106,9 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
     protected void openConnectionInternal() throws AuthenticationException {
         if (authenticationInfo == null) {
             authenticationInfo = new AuthenticationInfo();
+        }
+        if (buildRemoteHost().startsWith("-")) {
+            throw new AuthenticationException("ssh would read " + buildRemoteHost() + " as an option");
         }
     }
 
@@ -225,6 +233,17 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
 
     ProcessBuilder buildCommandLine(Resource resource, File localFile, boolean put)
             throws TransferFailedException, AuthorizationException {
+        String path = getRepository().getBasedir() + "/" + normalizeResource(resource);
+        // the server unescapes the source of a download, but not always the target of an upload
+        return buildCommandLine(
+                resource,
+                localFile,
+                put,
+                put ? path : SPECIAL_CHARACTER.matcher(path).replaceAll("\\\\$0"));
+    }
+
+    private ProcessBuilder buildCommandLine(Resource resource, File localFile, boolean put, String remoteFile)
+            throws TransferFailedException, AuthorizationException {
         boolean putty = isPuTTYSCP();
 
         File privateKey;
@@ -262,11 +281,6 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
             addLine(cl, scpArgs);
         }
 
-        String resourceName = normalizeResource(resource);
-        String remoteFile = getRepository().getBasedir() + "/" + resourceName;
-
-        remoteFile = remoteFile.replace(" ", "\\ ");
-
         String qualifiedRemoteFile = this.buildRemoteHost() + ":" + remoteFile;
         if (put) {
             cl.command().add(localFile.getName());
@@ -279,9 +293,31 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
         return cl;
     }
 
-    private void executeScpCommand(Resource resource, File localFile, boolean put)
+    /**
+     * Uploads to a plain name and lets the shell of the server copy the file, because the versions of scp do not agree
+     * on how to escape the target of an upload.
+     */
+    private void putThroughPlainName(Resource resource, File source, String path)
             throws TransferFailedException, ResourceDoesNotExistException, AuthorizationException {
-        ProcessBuilder cl = buildCommandLine(resource, localFile, put);
+        String plainName = "wagon-" + UUID.randomUUID();
+        try {
+            executeScpCommand(resource, source, true, buildCommandLine(resource, source, true, plainName));
+            executeCommand("cp " + plainName + " " + ScpHelper.quote(path));
+        } catch (CommandExecutionException e) {
+            fireTransferError(resource, e, TransferEvent.REQUEST_PUT);
+
+            throw new TransferFailedException("Error executing command for transfer", e);
+        } finally {
+            try {
+                executeCommand("rm -f " + plainName, true);
+            } catch (CommandExecutionException e) {
+                fireTransferDebug("Cannot remove " + plainName + ": " + e.getMessage());
+            }
+        }
+    }
+
+    private void executeScpCommand(Resource resource, File localFile, boolean put, ProcessBuilder cl)
+            throws TransferFailedException, ResourceDoesNotExistException, AuthorizationException {
 
         fireSessionDebug("Executing command: " + describe(cl));
 
@@ -493,7 +529,7 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
             }
         }
 
-        String mkdirCmd = "mkdir -p " + basedir + "/" + dir + "\n";
+        String mkdirCmd = "mkdir -p " + ScpHelper.quote(basedir + "/" + dir) + "\n";
 
         if (umaskCmd != null) {
             mkdirCmd = umaskCmd + "; " + mkdirCmd;
@@ -513,7 +549,12 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
 
         firePutStarted(resource, source);
 
-        executeScpCommand(resource, source, true);
+        String path = basedir + "/" + resourceName;
+        if (SPECIAL_CHARACTER.matcher(path).find()) {
+            putThroughPlainName(resource, source, path);
+        } else {
+            executeScpCommand(resource, source, true, buildCommandLine(resource, source, true));
+        }
 
         postProcessListeners(resource, source, TransferEvent.REQUEST_PUT);
 
@@ -521,12 +562,17 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
             RepositoryPermissions permissions = getRepository().getPermissions();
 
             if (permissions != null && permissions.getGroup() != null) {
-                executeCommand("chgrp -f " + permissions.getGroup() + " " + basedir + "/" + resourceName + "\n", true);
+                executeCommand(
+                        "chgrp -f " + permissions.getGroup() + " " + ScpHelper.quote(basedir + "/" + resourceName)
+                                + "\n",
+                        true);
             }
 
             if (permissions != null && permissions.getFileMode() != null) {
                 executeCommand(
-                        "chmod -f " + permissions.getFileMode() + " " + basedir + "/" + resourceName + "\n", true);
+                        "chmod -f " + permissions.getFileMode() + " " + ScpHelper.quote(basedir + "/" + resourceName)
+                                + "\n",
+                        true);
             }
         } catch (CommandExecutionException e) {
             fireTransferError(resource, e, TransferEvent.REQUEST_PUT);
@@ -548,7 +594,7 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
 
         fireGetStarted(resource, destination);
 
-        executeScpCommand(resource, destination, false);
+        executeScpCommand(resource, destination, false, buildCommandLine(resource, destination, false));
 
         postProcessListeners(resource, destination, TransferEvent.REQUEST_GET);
 

@@ -18,23 +18,34 @@
  */
 package org.apache.maven.wagon.providers.ssh;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.file.FileSystemLoopException;
 import java.nio.file.Files;
 import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
+import org.apache.maven.wagon.CommandExecutor;
+import org.apache.maven.wagon.Streams;
 import org.apache.maven.wagon.authentication.AuthenticationInfo;
+import org.apache.maven.wagon.repository.Repository;
+import org.apache.maven.wagon.repository.RepositoryPermissions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for private key selection and for listing the files of an uploaded directory.
@@ -74,6 +85,58 @@ public class ScpHelperTest {
 
         Files.createSymbolicLink(assets.resolve("back"), source);
         assertThrows(FileSystemLoopException.class, () -> ScpHelper.getFileNames(source.toFile()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/a b", "/$(b)", "/`b`", "/$HOME", "/\"b;c\"", "/a\\b", "/a\\\"b", "/it's", "/a\nb"})
+    @DisabledOnOs(OS.WINDOWS)
+    void shellReadsAQuotedPathUnchanged(String path) throws Exception {
+        Process shell = new ProcessBuilder("/bin/sh", "-c", "printf %s " + ScpHelper.quote(path)).start();
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        int read;
+        while ((read = shell.getInputStream().read()) >= 0) {
+            output.write(read);
+        }
+
+        assertEquals(path, output.toString("UTF-8"));
+    }
+
+    @Test
+    void quotesThePathOfEveryCommand(@TempDir Path source) throws Exception {
+        List<String> commands = new ArrayList<>();
+        CommandExecutor executor = executor(commands, "");
+        ScpHelper helper = new ScpHelper(executor);
+
+        helper.resourceExists("$(b)", executor.getRepository());
+        helper.getFileList("$(b)", executor.getRepository());
+        helper.createRemoteDirectories("/repo/$(b)", null);
+        helper.putDirectory(executor, source.toFile(), "$(b)");
+
+        assertEquals(7, commands.size(), commands::toString);
+        for (String command : commands) {
+            assertTrue(command.contains("'/repo/$(b)'"), command);
+        }
+    }
+
+    private static CommandExecutor executor(List<String> commands, String output) {
+        Repository repository = new Repository("test", "scp://host/repo");
+        RepositoryPermissions permissions = new RepositoryPermissions();
+        permissions.setDirectoryMode("775");
+        permissions.setFileMode("664");
+        permissions.setGroup("group");
+        repository.setPermissions(permissions);
+        return (CommandExecutor) Proxy.newProxyInstance(
+                ScpHelperTest.class.getClassLoader(), new Class<?>[] {CommandExecutor.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("getRepository")) {
+                        return repository;
+                    }
+                    if (method.getName().equals("executeCommand") && !((String) args[0]).matches("umask [0-9]+")) {
+                        commands.add((String) args[0]);
+                    }
+                    Streams streams = new Streams();
+                    streams.setOut(output);
+                    return method.getReturnType() == Streams.class ? streams : null;
+                });
     }
 
     @Test
