@@ -20,6 +20,8 @@ package org.apache.maven.wagon.providers.ftp;
 
 import javax.inject.Named;
 
+import java.io.IOException;
+
 import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPHTTPClient;
 import org.apache.maven.wagon.proxy.ProxyInfo;
@@ -43,6 +45,12 @@ public class FtpHttpWagon extends FtpWagon {
         LOG.debug("Creating FTP over HTTP proxy client. Proxy Host: [{}].", proxyInfo.getHost());
 
         return new FTPHTTPClient(
-                proxyInfo.getHost(), proxyInfo.getPort(), proxyInfo.getUserName(), proxyInfo.getPassword());
+                proxyInfo.getHost(), proxyInfo.getPort(), proxyInfo.getUserName(), proxyInfo.getPassword()) {
+            @Override
+            public int sendCommand(String command, String args) throws IOException {
+                checkArgument(command, args);
+                return super.sendCommand(command, args);
+            }
+        };
     }
 }
