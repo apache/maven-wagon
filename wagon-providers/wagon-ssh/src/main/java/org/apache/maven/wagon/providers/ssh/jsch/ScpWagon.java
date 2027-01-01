@@ -20,11 +20,12 @@ package org.apache.maven.wagon.providers.ssh.jsch;
 
 import javax.inject.Named;
 
-import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.JSchException;
@@ -64,7 +65,11 @@ public class ScpWagon extends AbstractJschWagon {
     /** scp acknowledgement byte for a fatal error */
     private static final int SCP_ERROR = 2;
 
-    private static final char ACK_SEPARATOR = ' ';
+    /** modification time in seconds, and the other times */
+    static final Pattern TIME_HEADER = Pattern.compile("(-?\\d{1,12}) .*");
+
+    /** permissions, size and name */
+    static final Pattern FILE_HEADER = Pattern.compile("[0-7]{4,5} (\\d{1,18}) .+", Pattern.DOTALL);
 
     private static final String END_OF_FILES_MSG = "E\n";
 
@@ -192,6 +197,17 @@ public class ScpWagon extends AbstractJschWagon {
         out.flush();
     }
 
+    /**
+     * Reads the modification time or the size from a header of the server.
+     */
+    static long parseNumber(Pattern pattern, String header) throws IOException {
+        Matcher matcher = pattern.matcher(header);
+        if (!matcher.matches()) {
+            throw new IOException("Invalid transfer header: " + header);
+        }
+        return Long.parseLong(matcher.group(1));
+    }
+
     public void fillInputData(InputData inputData) throws TransferFailedException, ResourceDoesNotExistException {
         Resource resource = inputData.getResource();
 
@@ -221,9 +237,7 @@ public class ScpWagon extends AbstractJschWagon {
             if (exitCode == 'T') {
                 String line = readLine(in);
 
-                String[] times = line.split(" ");
-
-                resource.setLastModified(Long.valueOf(times[0]).longValue() * 1000);
+                resource.setLastModified(parseNumber(TIME_HEADER, line) * 1000);
 
                 sendEom(channelOutputStream);
 
@@ -246,29 +260,10 @@ public class ScpWagon extends AbstractJschWagon {
                 }
             }
 
-            if (line == null) {
-                throw new EOFException("Unexpected end of data");
-            }
-
-            String perms = line.substring(0, 4);
-            fireTransferDebug("Remote file permissions: " + perms);
-
-            if (line.charAt(4) != ACK_SEPARATOR && line.charAt(5) != ACK_SEPARATOR) {
-                throw new IOException("Invalid transfer header: " + line);
-            }
-
-            int index = line.indexOf(ACK_SEPARATOR, 5);
-            if (index < 0) {
-                throw new IOException("Invalid transfer header: " + line);
-            }
-
-            long filesize = Long.parseLong(line.substring(5, index));
-            fireTransferDebug("Remote file size: " + filesize);
+            long filesize = parseNumber(FILE_HEADER, line);
+            fireTransferDebug("Remote file header: " + line);
 
             resource.setContentLength(filesize);
-
-            String filename = line.substring(index + 1);
-            fireTransferDebug("Remote filename: " + filename);
 
             sendEom(channelOutputStream);
         } catch (JSchException e) {
