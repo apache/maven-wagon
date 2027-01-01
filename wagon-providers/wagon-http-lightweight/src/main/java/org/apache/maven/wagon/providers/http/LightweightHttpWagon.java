@@ -29,10 +29,12 @@ import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
 import java.net.PasswordAuthentication;
+import java.net.ProtocolException;
 import java.net.Proxy;
 import java.net.Proxy.Type;
 import java.net.SocketAddress;
 import java.net.URL;
+import java.net.URLConnection;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -78,7 +80,7 @@ public class LightweightHttpWagon extends StreamWagon {
     private static final Pattern IOEXCEPTION_MESSAGE_PATTERN =
             Pattern.compile("Server returned HTTP response code: " + "(\\d\\d\\d) for URL: (.*)");
 
-    public static final int MAX_REDIRECTS = 10;
+    public static final int MAX_REDIRECTS = 20;
 
     /**
      * Whether to use any proxy cache or not.
@@ -87,6 +89,8 @@ public class LightweightHttpWagon extends StreamWagon {
     private boolean useCache;
 
     private Properties httpHeaders;
+
+    private volatile boolean connected;
 
     /**
      * For use without a container. Shared like the singleton a container injects, because the JVM has only one default
@@ -116,6 +120,8 @@ public class LightweightHttpWagon extends StreamWagon {
 
         List<String> visitedUrls = new ArrayList<>();
 
+        authenticator.setWagon(this);
+
         for (int redirectCount = 0; redirectCount < MAX_REDIRECTS; redirectCount++) {
             if (visitedUrls.contains(visitingUrl)) {
                 // TODO add a test for this message
@@ -134,7 +140,7 @@ public class LightweightHttpWagon extends StreamWagon {
             HttpURLConnection urlConnection = null;
 
             try {
-                urlConnection = (HttpURLConnection) url.openConnection(this.proxy);
+                urlConnection = openHttpConnection(url);
             } catch (IOException e) {
                 // TODO: add test for this
                 String message = formatTransferFailedMessage(visitingUrl, UNKNOWN_STATUS_CODE, null, getProxyInfo());
@@ -149,7 +155,9 @@ public class LightweightHttpWagon extends StreamWagon {
                     urlConnection.setRequestProperty("Pragma", "no-cache");
                 }
 
-                addHeaders(urlConnection);
+                // followed below, where the headers can be kept from another origin
+                urlConnection.setInstanceFollowRedirects(false);
+                addHeaders(urlConnection, isSameOrigin(getRepositoryUrl(), url));
 
                 // TODO: handle all response codes
                 int responseCode = urlConnection.getResponseCode();
@@ -162,10 +170,16 @@ public class LightweightHttpWagon extends StreamWagon {
                     throw new AuthorizationException(
                             formatAuthorizationMessage(buildUrl(resource), responseCode, reasonPhrase, getProxyInfo()));
                 }
-                if (responseCode == HttpURLConnection.HTTP_MOVED_PERM
-                        || responseCode == HttpURLConnection.HTTP_MOVED_TEMP) {
-                    visitingUrl = urlConnection.getHeaderField("Location");
+                String location = urlConnection.getHeaderField("Location");
+                if (isRedirect(responseCode) && location != null) {
+                    visitingUrl = new URL(url, location).toString();
+                    urlConnection.disconnect();
                     continue;
+                }
+                if (responseCode >= 300 && responseCode < 400) {
+                    // the body is not the resource
+                    throw new TransferFailedException(
+                            formatTransferFailedMessage(visitingUrl, responseCode, reasonPhrase, getProxyInfo()));
                 }
 
                 InputStream is = urlConnection.getInputStream();
@@ -181,7 +195,7 @@ public class LightweightHttpWagon extends StreamWagon {
                 inputData.setInputStream(is);
                 resource.setLastModified(urlConnection.getLastModified());
                 resource.setContentLength(urlConnection.getContentLength());
-                break;
+                return;
 
             } catch (FileNotFoundException e) {
                 // this could be 404 Not Found or 410 Gone - we don't have access to which it was.
@@ -194,15 +208,87 @@ public class LightweightHttpWagon extends StreamWagon {
                 throw convertHttpUrlConnectionException(originalIOException, urlConnection, buildUrl(resource));
             }
         }
+        throw new TransferFailedException("More than " + MAX_REDIRECTS + " redirects for " + buildUrl(resource));
     }
 
-    private void addHeaders(HttpURLConnection urlConnection) {
+    private static boolean isRedirect(int statusCode) {
+        switch (statusCode) {
+            case HttpURLConnection.HTTP_MULT_CHOICE: // 300
+            case HttpURLConnection.HTTP_MOVED_PERM: // 301
+            case HttpURLConnection.HTTP_MOVED_TEMP: // 302
+            case HttpURLConnection.HTTP_SEE_OTHER: // 303
+            case 307:
+            case 308:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private HttpURLConnection openHttpConnection(URL url) throws IOException {
+        URLConnection connection = url.openConnection(this.proxy);
+        if (connection instanceof HttpURLConnection) {
+            return (HttpURLConnection) connection;
+        }
+        throw new ProtocolException("Redirect to unsupported protocol " + url.getProtocol());
+    }
+
+    private URL getRepositoryUrl() throws MalformedURLException {
+        return new URL(getRepository().getUrl());
+    }
+
+    private static boolean isSameOrigin(URL first, URL second) {
+        return first.getProtocol().equalsIgnoreCase(second.getProtocol())
+                && first.getHost().equalsIgnoreCase(second.getHost())
+                && getPort(first) == getPort(second);
+    }
+
+    private static int getPort(URL url) {
+        return url.getPort() == -1 ? url.getDefaultPort() : url.getPort();
+    }
+
+    /**
+     * Whether the credentials of the repository apply to a URL: the repository itself, or the same host with TLS
+     * when a repository on the default port of HTTP redirects to the default port of HTTPS.
+     */
+    boolean isAuthenticationAllowed(URL url) {
+        if (url == null) {
+            return false;
+        }
+        try {
+            URL repositoryUrl = getRepositoryUrl();
+            return isSameOrigin(repositoryUrl, url)
+                    || "http".equalsIgnoreCase(repositoryUrl.getProtocol())
+                            && getPort(repositoryUrl) == 80
+                            && "https".equalsIgnoreCase(url.getProtocol())
+                            && getPort(url) == 443
+                            && repositoryUrl.getHost().equalsIgnoreCase(url.getHost());
+        } catch (MalformedURLException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether the wagon is between connect and disconnect. A thread can keep a wagon that another thread disconnected.
+     */
+    boolean isConnected() {
+        return connected;
+    }
+
+    private void addHeaders(HttpURLConnection urlConnection, boolean sameOrigin) {
+        boolean allHeaders =
+                sameOrigin || !Boolean.parseBoolean(System.getProperty("maven.wagon.http.originScopedHeaders", "true"));
         if (httpHeaders != null) {
             for (Object header : httpHeaders.keySet()) {
-                urlConnection.setRequestProperty((String) header, httpHeaders.getProperty((String) header));
+                // the User-Agent identifies the client, not the repository, and is safe to keep on any host
+                if (allHeaders || "User-Agent".equalsIgnoreCase((String) header)) {
+                    urlConnection.setRequestProperty((String) header, httpHeaders.getProperty((String) header));
+                }
             }
         }
-        setAuthorization(urlConnection);
+        if (sameOrigin) {
+            setAuthorization(urlConnection);
+        }
     }
 
     private void setAuthorization(HttpURLConnection urlConnection) {
@@ -215,11 +301,12 @@ public class LightweightHttpWagon extends StreamWagon {
 
     public void fillOutputData(OutputData outputData) throws TransferFailedException {
         Resource resource = outputData.getResource();
+        authenticator.setWagon(this);
         try {
             URL url = new URL(buildUrl(resource));
             putConnection = (HttpURLConnection) url.openConnection(this.proxy);
 
-            addHeaders(putConnection);
+            addHeaders(putConnection, true);
 
             putConnection.setRequestMethod("PUT");
             putConnection.setDoOutput(true);
@@ -231,6 +318,7 @@ public class LightweightHttpWagon extends StreamWagon {
 
     protected void finishPutTransfer(Resource resource, InputStream input, OutputStream output)
             throws TransferFailedException, AuthorizationException, ResourceDoesNotExistException {
+        authenticator.setWagon(this);
         try {
             String reasonPhrase = putConnection.getResponseMessage();
             int statusCode = putConnection.getResponseCode();
@@ -272,6 +360,7 @@ public class LightweightHttpWagon extends StreamWagon {
             this.proxy = getProxy(proxyInfo);
             this.proxyInfo = proxyInfo;
         }
+        connected = true;
         authenticator.setWagon(this);
 
         boolean usePreemptiveAuthentication = Boolean.getBoolean("maven.wagon.http.preemptiveAuthentication")
@@ -325,22 +414,31 @@ public class LightweightHttpWagon extends StreamWagon {
         if (putConnection != null) {
             putConnection.disconnect();
         }
+        connected = false;
         authenticator.resetWagon();
     }
 
     public boolean resourceExists(String resourceName) throws TransferFailedException, AuthorizationException {
         HttpURLConnection headConnection;
 
+        authenticator.setWagon(this);
         try {
             Resource resource = new Resource(resourceName);
             URL url = new URL(buildUrl(resource));
-            headConnection = (HttpURLConnection) url.openConnection(this.proxy);
-
-            addHeaders(headConnection);
-
-            headConnection.setRequestMethod("HEAD");
-
-            int statusCode = headConnection.getResponseCode();
+            int statusCode;
+            int redirectCount = 0;
+            while (true) {
+                headConnection = openHttpConnection(url);
+                headConnection.setInstanceFollowRedirects(false);
+                addHeaders(headConnection, isSameOrigin(getRepositoryUrl(), url));
+                headConnection.setRequestMethod("HEAD");
+                statusCode = headConnection.getResponseCode();
+                String location = headConnection.getHeaderField("Location");
+                if (!isRedirect(statusCode) || location == null || ++redirectCount >= MAX_REDIRECTS) {
+                    break;
+                }
+                url = new URL(url, location);
+            }
             String reasonPhrase = headConnection.getResponseMessage();
 
             switch (statusCode) {
