@@ -459,13 +459,27 @@ public class FtpWagon extends StreamWagon {
                     name += "/";
                 }
 
-                ret.add(name);
+                if (isPlainName(name)) {
+                    ret.add(name);
+                }
             }
 
             return ret;
         } catch (IOException e) {
             throw new TransferFailedException("Error transferring file via FTP", e);
         }
+    }
+
+    /**
+     * Whether a name from a listing of the server is a file or directory name, and not a path to somewhere else.
+     */
+    private static boolean isPlainName(String name) {
+        String plain = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
+        return !plain.isEmpty()
+                && !plain.equals(".")
+                && !plain.equals("..")
+                && plain.indexOf('/') < 0
+                && plain.indexOf('\\') < 0;
     }
 
     @Override
