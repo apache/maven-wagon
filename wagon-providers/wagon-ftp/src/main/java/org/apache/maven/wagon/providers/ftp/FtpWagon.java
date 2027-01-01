@@ -163,7 +163,22 @@ public class FtpWagon extends StreamWagon {
     }
 
     protected FTPClient createClient() {
-        return new FTPClient();
+        return new FTPClient() {
+            @Override
+            public int sendCommand(String command, String args) throws IOException {
+                checkArgument(command, args);
+                return super.sendCommand(command, args);
+            }
+        };
+    }
+
+    /**
+     * Rejects an argument with a line break, because an FTP command is a single line.
+     */
+    static void checkArgument(String command, String argument) throws IOException {
+        if (argument != null && (argument.indexOf('\r') >= 0 || argument.indexOf('\n') >= 0)) {
+            throw new IOException("The argument of the FTP command " + command + " contains a line break");
+        }
     }
 
     /**
