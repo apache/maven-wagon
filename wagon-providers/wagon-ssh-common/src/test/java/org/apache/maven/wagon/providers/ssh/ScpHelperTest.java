@@ -27,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -127,6 +128,18 @@ public class ScpHelperTest {
 
         assertEquals("umask 2; mkdir -p \"/repo/dir\"", commands.get(0));
         assertTrue(commands.get(1).startsWith("umask 2; cd \"/repo/dir\"; unzip "), commands::toString);
+    }
+
+    @Test
+    void listsOnlyPlainNames() throws Exception {
+        String line = "-rw-r--r-- 1 user group 1 2006-12-11 09:25 ";
+        CommandExecutor executor = executor(
+                new ArrayList<>(),
+                line + "file\n" + line + "dir/\n" + line + "../file\n" + line + "../\n" + line + "..\n" + line
+                        + "/etc/\n" + line + "..\\file\n");
+
+        assertEquals(
+                Arrays.asList("file", "dir/"), new ScpHelper(executor).getFileList("dir", executor.getRepository()));
     }
 
     private static CommandExecutor executor(List<String> commands, String output) {

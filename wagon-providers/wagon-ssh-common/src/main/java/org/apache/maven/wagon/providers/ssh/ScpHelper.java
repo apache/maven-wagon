@@ -180,6 +180,22 @@ public class ScpHelper {
     }
 
     /**
+     * Whether a name from a listing of the server is a file or directory name, and not a path to somewhere else.
+     *
+     * @param name the name, with a slash at the end for a directory
+     * @return {@code false} for an empty name, {@code .}, {@code ..} and names with a path separator
+     * @since 3.6.0
+     */
+    public static boolean isPlainName(String name) {
+        String plain = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
+        return !plain.isEmpty()
+                && !plain.equals(".")
+                && !plain.equals("..")
+                && plain.indexOf('/') < 0
+                && plain.indexOf('\\') < 0;
+    }
+
+    /**
      * Quotes a path for the POSIX shell that runs a remote command.
      *
      * @param path the path
@@ -264,7 +280,9 @@ public class ScpHelper {
             String path = getPath(repository.getBasedir(), destinationDirectory);
             Streams streams = executor.executeCommand("ls -FlA " + quote(path), false);
 
-            return new LSParser().parseFiles(streams.getOut());
+            List<String> files = new LSParser().parseFiles(streams.getOut());
+            files.removeIf(file -> !isPlainName(file));
+            return files;
         } catch (CommandExecutionException e) {
             if (e.getMessage().trim().endsWith("No such file or directory")) {
                 throw new ResourceDoesNotExistException(e.getMessage().trim(), e);
