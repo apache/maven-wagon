@@ -133,6 +133,9 @@ Both versions require Java 8. The milestone still ships the deprecated providers
   server that supports nothing newer fails with `Algorithm negotiation fail` or `Auth fail`. Name the algorithms it
   needs in a system property, for example `-Djsch.server_host_key=ssh-rsa`, `-Djsch.client_pubkey=ssh-rsa`,
   `-Djsch.kex=diffie-hellman-group14-sha1` or `-Djsch.cipher=aes128-cbc`. The value replaces the default list.
+- **HTTPS host names.** A wildcard in a certificate matches only one label: `*.example.com` is valid for
+  `a.example.com`, but no longer for `a.b.example.com`. An IP address in a repository URL has to be listed as a
+  subject alternative name of the certificate.
 - **WebDAV.** `wagon-webdav-jackrabbit` no longer depends on `jackrabbit-webdav`, and its jar no longer contains classes
   in `org.apache.jackrabbit` packages. A project which used the library through this provider needs to declare it.
 - **HTTP headers** configured for a repository are not sent to another origin on a redirect.
