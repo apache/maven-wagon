@@ -55,7 +55,13 @@ public class FtpsWagon extends FtpWagon {
                 securityProtocol,
                 implicit,
                 endpointChecking);
-        FTPSClient client = new FTPSClient(securityProtocol, implicit);
+        FTPSClient client = new FTPSClient(securityProtocol, implicit) {
+            @Override
+            public int sendCommand(String command, String args) throws IOException {
+                checkArgument(command, args);
+                return super.sendCommand(command, args);
+            }
+        };
         client.setEndpointCheckingEnabled(endpointChecking);
         return client;
     }
