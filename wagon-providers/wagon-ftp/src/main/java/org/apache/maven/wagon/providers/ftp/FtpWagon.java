@@ -36,6 +36,7 @@ import org.apache.commons.net.ProtocolCommandEvent;
 import org.apache.commons.net.ProtocolCommandListener;
 import org.apache.commons.net.ftp.FTP;
 import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPCmd;
 import org.apache.commons.net.ftp.FTPFile;
 import org.apache.commons.net.ftp.FTPReply;
 import org.apache.maven.wagon.ConnectionException;
@@ -422,7 +423,11 @@ public class FtpWagon extends StreamWagon {
 
         @Override
         public void protocolCommandSent(ProtocolCommandEvent event) {
-            wagon.fireSessionDebug("Command sent: " + event.getMessage());
+            // the message is the whole command line, which holds the password for PASS
+            String command = FTPCmd.PASS.getCommand().equalsIgnoreCase(event.getCommand())
+                    ? event.getCommand() + " *****"
+                    : event.getMessage();
+            wagon.fireSessionDebug("Command sent: " + command);
         }
 
         @Override
