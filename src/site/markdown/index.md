@@ -93,7 +93,8 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
 - **FTP** transfers fail when the server reports an error at the end or never confirms the transfer. They were reported
   as successful before.
 - **FTPS** protects the data connection by default, see `dataChannelProtection` in the
-  [FTP provider](./wagon-providers/wagon-ftp/).
+  [FTP provider](./wagon-providers/wagon-ftp/). The certificate of the server has to be issued by an authority in the
+  trust store of the JVM.
 - **SSH** uses the `com.github.mwiede:jsch` fork. It has the same packages as `com.jcraft:jsch`, so keep only one of
   them on a class path. Pageant needs JNA, which is no longer a dependency.
 - **WebDAV.** `wagon-webdav-jackrabbit` no longer depends on `jackrabbit-webdav`, and its jar no longer contains classes
