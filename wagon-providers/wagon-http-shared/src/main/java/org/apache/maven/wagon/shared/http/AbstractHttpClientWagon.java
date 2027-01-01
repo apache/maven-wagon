@@ -55,6 +55,7 @@ import org.apache.http.auth.Credentials;
 import org.apache.http.auth.NTCredentials;
 import org.apache.http.auth.UsernamePasswordCredentials;
 import org.apache.http.client.AuthCache;
+import org.apache.http.client.CookieStore;
 import org.apache.http.client.CredentialsProvider;
 import org.apache.http.client.HttpRequestRetryHandler;
 import org.apache.http.client.ServiceUnavailableRetryStrategy;
@@ -82,6 +83,7 @@ import org.apache.http.impl.auth.BasicSchemeFactory;
 import org.apache.http.impl.auth.DigestSchemeFactory;
 import org.apache.http.impl.auth.NTLMSchemeFactory;
 import org.apache.http.impl.client.BasicAuthCache;
+import org.apache.http.impl.client.BasicCookieStore;
 import org.apache.http.impl.client.BasicCredentialsProvider;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.DefaultHttpRequestRetryHandler;
@@ -517,6 +519,8 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
     private AuthCache authCache;
 
+    private CookieStore cookieStore;
+
     private Closeable closeable;
 
     /**
@@ -546,6 +550,8 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
         credentialsProvider = new BasicCredentialsProvider();
         authCache = new BasicAuthCache();
+        // the client is shared by all wagons and has a cookie store of its own
+        cookieStore = new BasicCookieStore();
 
         if (authenticationInfo != null) {
 
@@ -862,6 +868,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         HttpClientContext localContext = HttpClientContext.create();
         localContext.setCredentialsProvider(credentialsProvider);
         localContext.setAuthCache(authCache);
+        localContext.setCookieStore(cookieStore);
         localContext.setRequestConfig(requestConfigBuilder.build());
         if (ORIGIN_SCOPED_HEADERS) {
             // configured headers stay with the repository they were configured for, see
