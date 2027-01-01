@@ -340,7 +340,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                         cipherSuites,
                         SSL_ALLOW_ALL
                                 ? SSLConnectionSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
-                                : SSLConnectionSocketFactory.BROWSER_COMPATIBLE_HOSTNAME_VERIFIER);
+                                : SSLConnectionSocketFactory.getDefaultHostnameVerifier());
             } catch (Exception ex) {
                 throw new SSLInitializationException(ex.getMessage(), ex);
             }
@@ -349,7 +349,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                     HttpsURLConnection.getDefaultSSLSocketFactory(),
                     sslProtocols,
                     cipherSuites,
-                    SSLConnectionSocketFactory.BROWSER_COMPATIBLE_HOSTNAME_VERIFIER);
+                    SSLConnectionSocketFactory.getDefaultHostnameVerifier());
         }
 
         Registry<ConnectionSocketFactory> registry = RegistryBuilder.<ConnectionSocketFactory>create()
