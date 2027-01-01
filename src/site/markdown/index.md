@@ -116,6 +116,8 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
 - **SSH authentication** uses only the key named in `settings.xml` if there is one. Otherwise it tries the keys of the
   SSH agent and then a default key file, which is the first of `id_ecdsa`, `id_rsa` and `id_ed25519` that
   exists. `id_dsa` is no longer looked for.
+- **SSH paths** are quoted, so the shell of the server no longer expands variables such as `$HOME` in the path of a
+  repository URL. Write the absolute path instead.
 - **Old SSH servers.** `ssh-rsa` host keys and signatures, SHA-1 key exchange and CBC ciphers are off by default, so a
   server that supports nothing newer fails with `Algorithm negotiation fail` or `Auth fail`. Name the algorithms it
   needs in a system property, for example `-Djsch.server_host_key=ssh-rsa`, `-Djsch.client_pubkey=ssh-rsa`,
