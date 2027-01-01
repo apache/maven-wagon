@@ -118,7 +118,8 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
 - **Basic authentication.** A `basicAuth` realm of `ANY` matches any realm.
 - **SSH authentication** uses only the key named in `settings.xml` if there is one. Otherwise it tries the keys of the
   SSH agent and then a default key file, which is the first of `id_rsa`, `id_ecdsa` and `id_ed25519` that
-  exists. `id_dsa` is no longer looked for.
+  exists. `id_dsa` is no longer looked for. An Ed25519 key needs Java 15 or later, or
+  `org.bouncycastle:bcprov-jdk18on` on the class path of the provider.
 - **SSH paths** are quoted, so the shell of the server no longer expands variables such as `$HOME` in the path of a
   repository URL. Write the absolute path instead.
 - **Directory uploads over SSH** now use the configured directory mode. If no file mode is configured, it also
