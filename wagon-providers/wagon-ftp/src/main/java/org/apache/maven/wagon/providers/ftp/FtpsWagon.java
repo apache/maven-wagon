@@ -21,9 +21,12 @@ package org.apache.maven.wagon.providers.ftp;
 import javax.inject.Named;
 
 import java.io.IOException;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
 
 import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPSClient;
+import org.apache.commons.net.util.TrustManagerUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -63,6 +66,12 @@ public class FtpsWagon extends FtpWagon {
             }
         };
         client.setEndpointCheckingEnabled(endpointChecking);
+        try {
+            // without a trust manager FTPSClient checks only the validity dates of the certificate
+            client.setTrustManager(TrustManagerUtils.getDefaultTrustManager((KeyStore) null));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Cannot load the trust store of the JVM", e);
+        }
         return client;
     }
 
