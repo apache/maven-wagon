@@ -301,16 +301,13 @@ public class SftpWagon extends AbstractJschWagon {
             List<String> files = new ArrayList<>(fileList.size());
             for (ChannelSftp.LsEntry entry : fileList) {
                 String name = entry.getFilename();
-                if (entry.getAttrs().isDir()) {
-                    if (!name.equals(".") && !name.equals("..")) {
-                        if (!name.endsWith("/")) {
-                            name += "/";
-                        }
-                        files.add(name);
-                    }
-                } else {
-                    files.add(name);
+                if (!ScpHelper.isPlainName(name)) {
+                    continue;
                 }
+                if (entry.getAttrs().isDir() && !name.endsWith("/")) {
+                    name += "/";
+                }
+                files.add(name);
             }
             return files;
         } catch (SftpException e) {
