@@ -116,6 +116,13 @@ class WebDavWagonFileListTest {
         assertEquals(Arrays.asList("dir/", "file"), list("dir", "/repo/", "/repo/dir/", "/repo/file"));
     }
 
+    @Test
+    void omitsNamesThatLeaveTheDirectory() throws Exception {
+        assertEquals(
+                singletonList("file"),
+                list("dir", "/repo/dir/", "/repo/dir/file", "/repo/dir/../", "/repo/dir/..", "/repo/dir/..%5Cfile"));
+    }
+
     private List<String> list(String directory, String... entries) throws Exception {
         hrefs = entries;
         WebDavWagon wagon = new WebDavWagon();
