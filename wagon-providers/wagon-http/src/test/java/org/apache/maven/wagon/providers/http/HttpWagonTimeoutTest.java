@@ -25,6 +25,7 @@ import java.io.InterruptedIOException;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -78,7 +79,7 @@ public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
 
             File destFile = tempDir.resolve(getName()).toFile();
 
-            wagon.get("/timeoutfile", destFile);
+            wagon.get("timeoutfile", destFile);
 
             wagon.disconnect();
         } catch (Exception e) {
@@ -89,6 +90,7 @@ public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
 
         assertNotNull(thrown);
         assertEquals(TransferFailedException.class, thrown.getClass());
+        assertInstanceOf(SocketTimeoutException.class, thrown.getCause());
     }
 
     @Test
@@ -104,7 +106,7 @@ public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
 
             wagon.connect(testRepository);
 
-            wagon.resourceExists("/timeoutfile");
+            wagon.resourceExists("timeoutfile");
 
             wagon.disconnect();
         } catch (Exception e) {
@@ -115,6 +117,7 @@ public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
 
         assertNotNull(thrown);
         assertEquals(TransferFailedException.class, thrown.getClass());
+        assertInstanceOf(SocketTimeoutException.class, thrown.getCause());
     }
 
     @Test
@@ -132,7 +135,7 @@ public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
 
             File destFile = Files.createFile(tempDir.resolve("Hello.tmp")).toFile();
 
-            wagon.put(destFile, "/timeoutfile");
+            wagon.put(destFile, "timeoutfile");
 
             wagon.disconnect();
         } catch (Exception e) {
@@ -143,6 +146,7 @@ public class HttpWagonTimeoutTest extends HttpWagonHttpServerTestCase {
 
         assertNotNull(thrown);
         assertEquals(TransferFailedException.class, thrown.getClass());
+        assertInstanceOf(SocketTimeoutException.class, thrown.getCause());
     }
 
     @Test
