@@ -107,6 +107,7 @@ import org.apache.maven.wagon.ResourceDoesNotExistException;
 import org.apache.maven.wagon.StreamWagon;
 import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.Wagon;
+import org.apache.maven.wagon.WagonConstants;
 import org.apache.maven.wagon.authorization.AuthorizationException;
 import org.apache.maven.wagon.events.TransferEvent;
 import org.apache.maven.wagon.proxy.ProxyInfo;
@@ -626,9 +627,19 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
             if ((username != null && !username.isEmpty()) && (password != null && !password.isEmpty())) {
                 Credentials creds = new UsernamePasswordCredentials(username, password.toCharArray());
 
-                AuthScope targetScope = getBasicAuthScope()
-                        .getScope(getRepository().getHost(), getRepository().getPort());
-                credentialsProvider.setCredentials(targetScope, creds);
+                String host = getRepository().getHost();
+                int port = getRepository().getPort();
+                if (port == WagonConstants.UNKNOWN_PORT) {
+                    // use the default port of the protocol
+                    if ("http".equalsIgnoreCase(getRepository().getProtocol())) {
+                        port = 80;
+                        // a repository may redirect to TLS on the same host and ask for the credentials there
+                        credentialsProvider.setCredentials(getBasicAuthScope().getScope(host, 443), creds);
+                    } else if ("https".equalsIgnoreCase(getRepository().getProtocol())) {
+                        port = 443;
+                    }
+                }
+                credentialsProvider.setCredentials(getBasicAuthScope().getScope(host, port), creds);
             }
         }
 
