@@ -105,6 +105,9 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
   `-Dmaven.wagon.http.allowInsecureRedirects=true` restores the previous behavior.
 - **HTTP headers** configured for a repository are not sent to another origin on a redirect.
   `-Dmaven.wagon.http.originScopedHeaders=false` restores the previous behavior.
+- **HTTP credentials** of a repository without a port in its URL are used for the default port of the protocol.
+  `http` credentials are also used for `https` on port 443. If the repository redirects to another port that needs
+  them, set the `port` of `basicAuth` to `ANY`.
 - **HTTP timeouts.** An `httpConfiguration` which sets no timeout no longer replaces the Wagon's timeouts with 60 seconds
   to connect and 30 minutes to read. Set `connectionTimeout` to choose a value.
 - **Shaded HTTP provider.** The `shaded` jar of `wagon-http` contains Commons Codec 1.11 instead of 1.15, so relocated
