@@ -149,6 +149,9 @@ Both versions require Java 8. The milestone still ships the deprecated providers
   `-Dmaven.wagon.http.allowInsecureRedirects=true` restores the previous behavior.
 - **HTTP headers** configured for a repository are not sent to another origin on a redirect.
   `-Dmaven.wagon.http.originScopedHeaders=false` restores the previous behavior.
+- **HTTP credentials** of a repository without a port in its URL are used for the default port of the protocol.
+  `http` credentials are also used for `https` on port 443. If the repository redirects to another port that needs
+  them, set the `port` of `basicAuth` to `ANY`.
 
 ## Transfer fixes since 3.5.3
 
