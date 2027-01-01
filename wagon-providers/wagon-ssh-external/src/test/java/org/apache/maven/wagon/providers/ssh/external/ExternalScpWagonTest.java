@@ -251,11 +251,11 @@ public class ExternalScpWagonTest {
         auth.setPassword("secret");
         wagon.connect(new Repository("test", "scpexe://localhost/tmp"), auth);
 
-        // OpenSSH rejects "-pw", so both commands fail right after they are logged.
+        // OpenSSH rejects the options of PuTTY, so both commands fail right after they are logged.
         assertThrows(CommandExecutionException.class, () -> wagon.executeCommand("true"));
         assertThrows(TransferFailedException.class, () -> wagon.get("file", new File("target", "file")));
 
         assertFalse(log.toString().contains("secret"), log.toString());
-        assertEquals(3, log.toString().split("-pw \\*{5} ").length, log.toString());
+        assertEquals(3, log.toString().split(" -batch ").length, log.toString());
     }
 }

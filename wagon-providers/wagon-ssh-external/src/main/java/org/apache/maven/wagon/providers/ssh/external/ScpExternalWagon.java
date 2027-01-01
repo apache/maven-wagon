@@ -27,7 +27,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.StringTokenizer;
@@ -175,7 +178,7 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
         try {
             StringBuilder out = new StringBuilder();
             StringBuilder err = new StringBuilder();
-            int exitCode = execute(cl, out, err);
+            int exitCode = execute(cl, putty, out, err);
             Streams streams = new Streams();
             streams.setOut(out.toString());
             streams.setErr(err.toString());
@@ -206,12 +209,6 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
         if (privateKey != null) {
             cl.command().add("-i");
             cl.command().add(privateKey.getAbsolutePath());
-        }
-
-        String password = authenticationInfo.getPassword();
-        if (putty && password != null) {
-            cl.command().add("-pw");
-            cl.command().add(password);
         }
 
         // should check interactive flag, but scpexe never works in interactive mode right now due to i/o streams
@@ -288,7 +285,7 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
 
         try {
             StringBuilder err = new StringBuilder();
-            int exitCode = execute(cl, null, err);
+            int exitCode = execute(cl, isPuTTYSCP(), null, err);
             if (exitCode != 0) {
                 String errOutput = err.toString();
                 if (!put && errOutput.trim().toLowerCase(Locale.ENGLISH).contains("no such file or directory")) {
@@ -387,10 +384,25 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
     /**
      * Runs the command and waits for it. Both streams are drained on separate threads, so that the child cannot
      * block on a full pipe. Every line ends with the platform separator; a {@code null} target discards the output.
+     * PuTTY gets the password in a file, as its manual recommends.
      */
-    private static int execute(ProcessBuilder commandLine, StringBuilder out, StringBuilder err)
+    private int execute(ProcessBuilder commandLine, boolean putty, StringBuilder out, StringBuilder err)
             throws IOException, InterruptedException {
-        return collectOutput(commandLine.start(), out, err);
+        String password = authenticationInfo.getPassword();
+        // PuTTY cannot read an empty password from a file
+        if (!putty || password == null || password.isEmpty()) {
+            return collectOutput(commandLine.start(), out, err);
+        }
+        // POSIX: readable by its owner only; Windows: with the permissions of the temporary directory
+        File passwordFile = Files.createTempFile("wagon", null).toFile();
+        passwordFile.deleteOnExit();
+        try {
+            Files.write(passwordFile.toPath(), password.getBytes(StandardCharsets.UTF_8));
+            commandLine.command().addAll(1, Arrays.asList("-pwfile", passwordFile.getAbsolutePath()));
+            return collectOutput(commandLine.start(), out, err);
+        } finally {
+            passwordFile.delete();
+        }
     }
 
     static int collectOutput(Process process, StringBuilder out, StringBuilder err)

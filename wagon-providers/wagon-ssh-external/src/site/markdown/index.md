@@ -35,3 +35,12 @@ Getting files from SSH servers is not fully tested.
 # Features
 
 - Deploy files and directories to SSH servers
+
+# PuTTY
+
+Set `sshExecutable` to `plink` and `scpExecutable` to `pscp` to use PuTTY. Wagon gives the password to PuTTY in a
+temporary file, which it deletes after each command. Only the current user can read the file. On Windows, it has the
+permissions of the temporary directory, so do not share that directory with other users.
+
+This needs PuTTY 0.77 or later. Older versions and KiTTY (`klink`, `kscp`) do not know the option `-pwfile`. Use a private
+key instead of a password there.
