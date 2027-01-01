@@ -23,9 +23,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Collections;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -38,6 +43,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class HttpWagonPutBufferTest {
     private static final byte[] CONTENT = "content".getBytes(StandardCharsets.UTF_8);
@@ -48,10 +54,22 @@ class HttpWagonPutBufferTest {
 
     private volatile int status = 201;
 
+    private final Set<String> permissions = ConcurrentHashMap.newKeySet();
+
+    private Set<Path> existing;
+
     @BeforeEach
     void startServer() throws Exception {
+        existing = buffers();
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
+            Set<Path> created = buffers();
+            created.removeAll(existing);
+            for (Path buffer : created) {
+                if (Files.getFileStore(buffer).supportsFileAttributeView(PosixFileAttributeView.class)) {
+                    permissions.add(PosixFilePermissions.toString(Files.getPosixFilePermissions(buffer)));
+                }
+            }
             try (InputStream body = exchange.getRequestBody()) {
                 byte[] buffer = new byte[1024];
                 while (body.read(buffer) >= 0) {
@@ -81,6 +99,15 @@ class HttpWagonPutBufferTest {
             return files.filter(file -> file.getFileName().toString().startsWith("wagon-http-put-"))
                     .collect(Collectors.toSet());
         }
+    }
+
+    @Test
+    void bufferIsReadableByItsOwnerOnly() throws Exception {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+
+        wagon.putFromStream(new ByteArrayInputStream(CONTENT), "resource", CONTENT.length, -1);
+
+        assertEquals(Collections.singleton("rw-------"), permissions);
     }
 
     @Test
