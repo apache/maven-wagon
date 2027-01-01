@@ -215,6 +215,11 @@ public class RepositoryTest {
                 7891);
     }
 
+    @Test
+    void removesAPasswordWithoutUserNameFromTheUrl() {
+        assertRepository("http://:password@host/path", "http://host/path", "/path", null, "password", "host", -1);
+    }
+
     private void assertRepository(
             String url, String repoUrl, String baseDir, String user, String password, String host, int port) {
         Repository repo = new Repository(String.valueOf(System.currentTimeMillis()), url);

@@ -133,19 +133,18 @@ public class Repository implements Serializable {
         String username = PathUtils.user(url);
         this.username = username;
 
-        if (username != null) {
-            String password = PathUtils.password(url);
+        String password = PathUtils.password(url);
 
-            if (password != null) {
-                this.password = password;
+        if (password != null) {
+            this.password = password;
+        }
 
-                username += ":" + password;
-            }
+        if (username != null || password != null) {
+            // the user name can be missing, as in http://:password@host
+            String userInfo = (username == null ? "" : username) + (password == null ? "" : ":" + password) + "@";
 
-            username += "@";
-
-            int index = url.indexOf(username);
-            this.url = url.substring(0, index) + url.substring(index + username.length());
+            int index = url.indexOf(userInfo);
+            this.url = url.substring(0, index) + url.substring(index + userInfo.length());
         }
     }
 
