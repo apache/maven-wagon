@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collections;
 
 import org.apache.commons.net.ftp.FTPClient;
@@ -43,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -59,6 +61,8 @@ class FtpWagonFailureReplyTest {
 
     private boolean abortListing;
 
+    private String[] extraNames = {};
+
     private final FtpWagon wagon = new FtpWagon() {
         @Override
         protected FTPClient createClient() {
@@ -74,6 +78,13 @@ class FtpWagonFailureReplyTest {
                 @Override
                 public FTPFile[] listFiles(String pathname) throws IOException {
                     FTPFile[] files = super.listFiles(pathname);
+                    for (String name : extraNames) {
+                        FTPFile file = new FTPFile();
+                        file.setName(name);
+                        file.setType(FTPFile.DIRECTORY_TYPE);
+                        files = Arrays.copyOf(files, files.length + 1);
+                        files[files.length - 1] = file;
+                    }
                     listingFailed = failListing;
                     return listingFailed ? new FTPFile[0] : files;
                 }
@@ -161,6 +172,13 @@ class FtpWagonFailureReplyTest {
         assertThrows(
                 TransferFailedException.class,
                 () -> wagon.get("existing", directory.resolve("destination").toFile()));
+    }
+
+    @Test
+    void listsOnlyPlainNames() throws Exception {
+        extraNames = new String[] {"dir", ".", "..", "../dir", "/dir", "..\\dir"};
+
+        assertEquals(Arrays.asList("existing", "dir/"), wagon.getFileList(""));
     }
 
     @Test

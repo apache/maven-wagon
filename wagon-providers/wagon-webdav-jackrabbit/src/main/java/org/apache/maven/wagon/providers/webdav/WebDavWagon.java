@@ -269,7 +269,7 @@ public class WebDavWagon extends AbstractHttpClientWagon {
                             fileName = PathUtils.filename(PathUtils.dirname(entryUrl)) + "/";
                         }
 
-                        if (!(fileName == null || fileName.isEmpty())) {
+                        if (fileName != null && isPlainName(fileName)) {
                             dirs.add(fileName);
                         }
                     }
@@ -304,6 +304,18 @@ public class WebDavWagon extends AbstractHttpClientWagon {
         // FIXME WAGON-580; actually the exception is wrong here; we need an IllegalStateException here
         throw new ResourceDoesNotExistException(
                 "Destination path exists but is not a " + "WebDAV collection (directory): " + url);
+    }
+
+    /**
+     * Whether a name from a listing of the server is a file or directory name, and not a path to somewhere else.
+     */
+    private static boolean isPlainName(String name) {
+        String plain = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
+        return !plain.isEmpty()
+                && !plain.equals(".")
+                && !plain.equals("..")
+                && plain.indexOf('/') < 0
+                && plain.indexOf('\\') < 0;
     }
 
     /**
