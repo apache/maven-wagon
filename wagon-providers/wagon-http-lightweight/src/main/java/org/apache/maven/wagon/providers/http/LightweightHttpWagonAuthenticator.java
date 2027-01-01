@@ -34,10 +34,11 @@ public class LightweightHttpWagonAuthenticator extends Authenticator {
 
     protected PasswordAuthentication getPasswordAuthentication() {
         LightweightHttpWagon wagon = localWagon.get();
-        if (wagon != null) {
-            if (getRequestorType() == RequestorType.PROXY) {
+        if (wagon != null && wagon.isConnected()) {
+            // the JDK asks for the credentials of a SOCKS proxy as if it were a server
+            if (getRequestorType() == RequestorType.PROXY || "SOCKS5".equalsIgnoreCase(getRequestingProtocol())) {
                 return wagon.requestProxyAuthentication();
-            } else {
+            } else if (wagon.isAuthenticationAllowed(getRequestingURL())) {
                 return wagon.requestServerAuthentication();
             }
         }
