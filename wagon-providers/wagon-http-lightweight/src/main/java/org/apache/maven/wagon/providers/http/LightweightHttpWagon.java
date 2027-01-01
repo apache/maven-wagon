@@ -172,7 +172,7 @@ public class LightweightHttpWagon extends StreamWagon {
                 }
                 String location = urlConnection.getHeaderField("Location");
                 if (isRedirect(responseCode) && location != null) {
-                    visitingUrl = new URL(url, location).toString();
+                    visitingUrl = getRedirectTarget(url, location).toString();
                     urlConnection.disconnect();
                     continue;
                 }
@@ -223,6 +223,16 @@ public class LightweightHttpWagon extends StreamWagon {
             default:
                 return false;
         }
+    }
+
+    private static URL getRedirectTarget(URL url, String location) throws IOException {
+        URL target = new URL(url, location);
+        if ("https".equalsIgnoreCase(url.getProtocol())
+                && !"https".equalsIgnoreCase(target.getProtocol())
+                && !Boolean.getBoolean("maven.wagon.http.allowInsecureRedirects")) {
+            throw new ProtocolException("Redirect from https to " + target.getProtocol() + " not allowed");
+        }
+        return target;
     }
 
     private HttpURLConnection openHttpConnection(URL url) throws IOException {
@@ -437,7 +447,7 @@ public class LightweightHttpWagon extends StreamWagon {
                 if (!isRedirect(statusCode) || location == null || ++redirectCount >= MAX_REDIRECTS) {
                     break;
                 }
-                url = new URL(url, location);
+                url = getRedirectTarget(url, location);
             }
             String reasonPhrase = headConnection.getResponseMessage();
 

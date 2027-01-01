@@ -145,7 +145,7 @@ Both versions require Java 8. The milestone still ships the deprecated providers
   subject alternative name of the certificate.
 - **WebDAV.** `wagon-webdav-jackrabbit` no longer depends on `jackrabbit-webdav`, and its jar no longer contains classes
   in `org.apache.jackrabbit` packages. A project which used the library through this provider needs to declare it.
-- **HTTP redirects** from `https` to `http` are not followed by `wagon-http` and `wagon-webdav-jackrabbit`.
+- **HTTP redirects** from `https` to `http` are not followed.
   `-Dmaven.wagon.http.allowInsecureRedirects=true` restores the previous behavior.
 - **HTTP headers** configured for a repository are not sent to another origin on a redirect.
   `-Dmaven.wagon.http.originScopedHeaders=false` restores the previous behavior.
