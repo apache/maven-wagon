@@ -96,6 +96,8 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
   [FTP provider](./wagon-providers/wagon-ftp/).
 - **SSH** uses the `com.github.mwiede:jsch` fork. It has the same packages as `com.jcraft:jsch`, so keep only one of
   them on a class path. Pageant needs JNA, which is no longer a dependency.
+- **PuTTY.** A password for `plink` or `pscp` needs PuTTY 0.77 or later and does not work with KiTTY, see the
+  [external SSH provider](./wagon-providers/wagon-ssh-external/).
 - **WebDAV.** `wagon-webdav-jackrabbit` no longer depends on `jackrabbit-webdav`, and its jar no longer contains classes
   in `org.apache.jackrabbit` packages. A project which used the library through this provider needs to declare it.
 - **HTTP redirects** from `https` to `http` are not followed by `wagon-http` and `wagon-webdav-jackrabbit`.
