@@ -73,6 +73,17 @@ public class WagonRedirectStrategy extends DefaultRedirectStrategy {
     @Override
     public URI getLocationURI(final HttpRequest request, final HttpResponse response, final HttpContext context)
             throws HttpException {
+        final URI uri = resolveLocation(request, response, context);
+        if ("https".equalsIgnoreCase(request.getScheme())
+                && !"https".equalsIgnoreCase(uri.getScheme())
+                && !Boolean.getBoolean("maven.wagon.http.allowInsecureRedirects")) {
+            throw new ProtocolException("Redirect from https to " + uri.getScheme() + " not allowed");
+        }
+        return uri;
+    }
+
+    private URI resolveLocation(final HttpRequest request, final HttpResponse response, final HttpContext context)
+            throws HttpException {
         final Header location = response.getFirstHeader(HttpHeaders.LOCATION);
         if (location != null
                 && Boolean.TRUE.equals(context.getAttribute(REJECT_RELATIVE_REDIRECT))
