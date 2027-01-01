@@ -47,18 +47,18 @@ public class ScpHelperTest {
     }
 
     @Test
-    void prefersAnyOtherDefaultKeyToEd25519(@TempDir Path home) throws IOException {
+    void prefersRsaThenEcdsaThenEd25519(@TempDir Path home) throws IOException {
         System.setProperty("wagon.privateKeyDirectory", home.toString());
         Path ssh = Files.createDirectory(home.resolve(".ssh"));
 
         File ed25519 = Files.createFile(ssh.resolve("id_ed25519")).toFile();
         assertEquals(ed25519, ScpHelper.getPrivateKey(new AuthenticationInfo()));
 
-        File rsa = Files.createFile(ssh.resolve("id_rsa")).toFile();
-        assertEquals(rsa, ScpHelper.getPrivateKey(new AuthenticationInfo()));
-
         File ecdsa = Files.createFile(ssh.resolve("id_ecdsa")).toFile();
         assertEquals(ecdsa, ScpHelper.getPrivateKey(new AuthenticationInfo()));
+
+        File rsa = Files.createFile(ssh.resolve("id_rsa")).toFile();
+        assertEquals(rsa, ScpHelper.getPrivateKey(new AuthenticationInfo()));
     }
 
     @Test
