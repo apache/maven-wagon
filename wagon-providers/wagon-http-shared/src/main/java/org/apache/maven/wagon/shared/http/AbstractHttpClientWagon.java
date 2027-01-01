@@ -33,17 +33,14 @@ import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
-import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.http.Header;
@@ -229,8 +226,6 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
             return true;
         }
     }
-
-    private static final TimeZone GMT_TIME_ZONE = TimeZone.getTimeZone("GMT");
 
     /**
      * use http(s) connection pool mechanism.
@@ -1058,9 +1053,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         HttpGet getMethod = new HttpGet(url);
         long timestamp = resource.getLastModified();
         if (timestamp > 0) {
-            SimpleDateFormat fmt = new SimpleDateFormat("EEE, dd-MMM-yy HH:mm:ss zzz", Locale.US);
-            fmt.setTimeZone(GMT_TIME_ZONE);
-            Header hdr = new BasicHeader("If-Modified-Since", fmt.format(new Date(timestamp)));
+            Header hdr = new BasicHeader("If-Modified-Since", DateUtils.formatDate(new Date(timestamp)));
             fireTransferDebug("sending ==> " + hdr + "(" + timestamp + ")");
             getMethod.addHeader(hdr);
         }
