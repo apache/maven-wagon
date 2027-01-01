@@ -218,19 +218,7 @@ public class ScpHelper {
 
         String path = getPath(basedir, destDir);
         try {
-            if (repository.getPermissions() != null) {
-                String dirPerms = repository.getPermissions().getDirectoryMode();
-
-                if (dirPerms != null) {
-                    String umaskCmd = "umask " + PermissionModeUtils.getUserMaskFor(dirPerms);
-                    executor.executeCommand(umaskCmd);
-                }
-            }
-
-            // String mkdirCmd = "mkdir -p " + path;
-            String mkdirCmd = "mkdir -p " + quote(path);
-
-            executor.executeCommand(mkdirCmd);
+            createRemoteDirectories(path, repository.getPermissions());
         } catch (CommandExecutionException e) {
             throw new TransferFailedException("Error performing commands for file transfer", e);
         }
@@ -251,7 +239,8 @@ public class ScpHelper {
 
         try {
             String zipName = quote(zipFile.getName());
-            executor.executeCommand("cd " + quote(path) + "; unzip -q -o " + zipName + "; rm -f " + zipName);
+            executor.executeCommand(getUmaskCommand(repository.getPermissions()) + "cd " + quote(path)
+                    + "; unzip -q -o " + zipName + "; rm -f " + zipName);
 
             zipFile.delete();
 
@@ -305,21 +294,15 @@ public class ScpHelper {
 
     public void createRemoteDirectories(String path, RepositoryPermissions permissions)
             throws CommandExecutionException {
-        String umaskCmd = null;
-        if (permissions != null) {
-            String dirPerms = permissions.getDirectoryMode();
+        executor.executeCommand(getUmaskCommand(permissions) + "mkdir -p " + quote(path));
+    }
 
-            if (dirPerms != null) {
-                umaskCmd = "umask " + PermissionModeUtils.getUserMaskFor(dirPerms);
-            }
-        }
-
-        String mkdirCmd = "mkdir -p " + quote(path);
-
-        if (umaskCmd != null) {
-            mkdirCmd = umaskCmd + "; " + mkdirCmd;
-        }
-
-        executor.executeCommand(mkdirCmd);
+    /**
+     * A umask is valid only for the command line that sets it, because the server starts a shell for each one.
+     */
+    private static String getUmaskCommand(RepositoryPermissions permissions) {
+        return permissions == null || permissions.getDirectoryMode() == null
+                ? ""
+                : "umask " + PermissionModeUtils.getUserMaskFor(permissions.getDirectoryMode()) + "; ";
     }
 }

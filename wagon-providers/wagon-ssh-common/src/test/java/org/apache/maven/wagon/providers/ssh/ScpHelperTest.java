@@ -118,6 +118,17 @@ public class ScpHelperTest {
         }
     }
 
+    @Test
+    void appliesTheDirectoryModeToAnUploadedDirectory(@TempDir Path source) throws Exception {
+        List<String> commands = new ArrayList<>();
+        CommandExecutor executor = executor(commands, "");
+
+        new ScpHelper(executor).putDirectory(executor, source.toFile(), "dir");
+
+        assertEquals("umask 2; mkdir -p \"/repo/dir\"", commands.get(0));
+        assertTrue(commands.get(1).startsWith("umask 2; cd \"/repo/dir\"; unzip "), commands::toString);
+    }
+
     private static CommandExecutor executor(List<String> commands, String output) {
         Repository repository = new Repository("test", "scp://host/repo");
         RepositoryPermissions permissions = new RepositoryPermissions();
@@ -130,7 +141,7 @@ public class ScpHelperTest {
                     if (method.getName().equals("getRepository")) {
                         return repository;
                     }
-                    if (method.getName().equals("executeCommand") && !((String) args[0]).matches("umask [0-9]+")) {
+                    if (method.getName().equals("executeCommand")) {
                         commands.add((String) args[0]);
                     }
                     Streams streams = new Streams();

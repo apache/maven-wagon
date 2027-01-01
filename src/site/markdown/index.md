@@ -118,6 +118,8 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
   exists. `id_dsa` is no longer looked for.
 - **SSH paths** are quoted, so the shell of the server no longer expands variables such as `$HOME` in the path of a
   repository URL. Write the absolute path instead.
+- **Directory uploads over SSH** now use the configured directory mode. If no file mode is configured, it also
+  limits the mode of the uploaded files.
 - **Old SSH servers.** `ssh-rsa` host keys and signatures, SHA-1 key exchange and CBC ciphers are off by default, so a
   server that supports nothing newer fails with `Algorithm negotiation fail` or `Auth fail`. Name the algorithms it
   needs in a system property, for example `-Djsch.server_host_key=ssh-rsa`, `-Djsch.client_pubkey=ssh-rsa`,
