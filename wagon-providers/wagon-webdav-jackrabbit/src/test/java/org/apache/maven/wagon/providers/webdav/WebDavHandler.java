@@ -32,7 +32,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
@@ -94,17 +93,8 @@ class WebDavHandler implements HttpHandler {
         respond(exchange, HttpURLConnection.HTTP_OK, Files.readAllBytes(file.toPath()));
     }
 
-    /**
-     * Accepts the format that {@code wagon-http} sends too, in which the month is between hyphens.
-     */
     private static boolean isModifiedSince(Instant lastModified, String date) {
-        if (date == null) {
-            return true;
-        }
-        DateTimeFormatter format = date.indexOf('-') < 0
-                ? DateTimeFormatter.RFC_1123_DATE_TIME
-                : DateTimeFormatter.ofPattern("EEE, dd-MMM-yy HH:mm:ss zzz", Locale.US);
-        return lastModified.isAfter(Instant.from(format.parse(date)));
+        return date == null || lastModified.isAfter(Instant.from(DateTimeFormatter.RFC_1123_DATE_TIME.parse(date)));
     }
 
     /**
