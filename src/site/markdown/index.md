@@ -98,6 +98,8 @@ Wagon 3.6.0 requires Java 8. The following changes can affect an existing setup:
   them on a class path. Pageant needs JNA, which is no longer a dependency.
 - **WebDAV.** `wagon-webdav-jackrabbit` no longer depends on `jackrabbit-webdav`, and its jar no longer contains classes
   in `org.apache.jackrabbit` packages. A project which used the library through this provider needs to declare it.
+- **HTTP redirects** from `https` to `http` are not followed by `wagon-http` and `wagon-webdav-jackrabbit`.
+  `-Dmaven.wagon.http.allowInsecureRedirects=true` restores the previous behavior.
 - **HTTP headers** configured for a repository are not sent to another origin on a redirect.
   `-Dmaven.wagon.http.originScopedHeaders=false` restores the previous behavior.
 - **HTTP timeouts.** An `httpConfiguration` which sets no timeout no longer replaces the Wagon's timeouts with 60 seconds

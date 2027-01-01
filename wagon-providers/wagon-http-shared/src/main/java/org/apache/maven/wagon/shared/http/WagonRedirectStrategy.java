@@ -30,6 +30,7 @@ import org.apache.http.client.methods.HttpHead;
 import org.apache.http.client.methods.HttpPut;
 import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.client.methods.RequestBuilder;
+import org.apache.http.client.protocol.HttpClientContext;
 import org.apache.http.impl.client.DefaultRedirectStrategy;
 import org.apache.http.protocol.HttpContext;
 import org.apache.http.util.Args;
@@ -81,6 +82,20 @@ public class WagonRedirectStrategy extends DefaultRedirectStrategy {
             default:
                 return false;
         }
+    }
+
+    @Override
+    public URI getLocationURI(final HttpRequest request, final HttpResponse response, final HttpContext context)
+            throws ProtocolException {
+        final URI uri = super.getLocationURI(request, response, context);
+        if ("https"
+                        .equalsIgnoreCase(
+                                HttpClientContext.adapt(context).getTargetHost().getSchemeName())
+                && !"https".equalsIgnoreCase(uri.getScheme())
+                && !Boolean.getBoolean("maven.wagon.http.allowInsecureRedirects")) {
+            throw new ProtocolException("Redirect from https to " + uri.getScheme() + " not allowed");
+        }
+        return uri;
     }
 
     @Override

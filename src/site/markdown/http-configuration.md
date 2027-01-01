@@ -385,6 +385,12 @@ starts — on the command line, or in `MAVEN_OPTS`.
 | --- | --- | --- |
 | `maven.wagon.http.originScopedHeaders` | `true` | send configured headers only to the origin of the repository; `false` also sends them to other hosts on a redirect |
 
+### Redirects
+
+| Property | Default | Effect |
+| --- | --- | --- |
+| `maven.wagon.http.allowInsecureRedirects` | `false` | also follow redirects from `https` to `http` |
+
 ### TLS
 
 | Property | Default | Effect |
