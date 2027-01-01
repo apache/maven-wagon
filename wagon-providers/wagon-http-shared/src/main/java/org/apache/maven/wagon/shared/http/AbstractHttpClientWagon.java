@@ -35,7 +35,6 @@ import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -166,7 +165,14 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                 try {
                     Path buffer = Files.createTempFile("wagon-http-put-", ".tmp");
                     try {
-                        Files.copy(stream, buffer, StandardCopyOption.REPLACE_EXISTING);
+                        // Files.copy would replace the file by one without the permissions of a temporary file
+                        try (OutputStream output = Files.newOutputStream(buffer)) {
+                            byte[] bytes = new byte[8192];
+                            int count;
+                            while ((count = stream.read(bytes)) >= 0) {
+                                output.write(bytes, 0, count);
+                            }
+                        }
                     } catch (IOException | RuntimeException e) {
                         Files.delete(buffer);
                         throw e;
