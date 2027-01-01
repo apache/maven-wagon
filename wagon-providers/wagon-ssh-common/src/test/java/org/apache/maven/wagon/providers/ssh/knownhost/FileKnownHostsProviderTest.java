@@ -21,9 +21,11 @@ package org.apache.maven.wagon.providers.ssh.knownhost;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -66,5 +68,18 @@ public class FileKnownHostsProviderTest {
 
         provider.storeKnownHosts(contents);
         assertNotEquals(timestamp, testKnownHostsFile.lastModified(), "known_hosts file is not rewritten");
+    }
+
+    @Test
+    void startsANewLineForAnAddedHost(@TempDir Path directory) throws Exception {
+        Path file = Files.write(directory.resolve("known_hosts"), "a ssh-rsa 1".getBytes(StandardCharsets.US_ASCII));
+        KnownHostsProvider hosts = new FileKnownHostsProvider(file.toFile());
+
+        hosts.addKnownHost(new KnownHostEntry("b", "ssh-rsa", "2"));
+        hosts.addKnownHost(new KnownHostEntry("c", "ssh-rsa", "3"));
+
+        assertEquals(
+                "a ssh-rsa 1\nb ssh-rsa 2\nc ssh-rsa 3\n",
+                new String(Files.readAllBytes(file), StandardCharsets.US_ASCII));
     }
 }

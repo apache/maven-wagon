@@ -25,6 +25,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.Set;
@@ -75,7 +76,20 @@ public class FileKnownHostsProvider extends StreamKnownHostsProvider {
         if (!this.knownHosts.contains(knownHostEntry)) {
             String knownHost = knownHostEntry.getHostName() + " " + knownHostEntry.getKeyType() + " "
                     + knownHostEntry.getKeyValue() + "\n";
+            if (!endsWithNewLine()) {
+                knownHost = "\n" + knownHost;
+            }
             Files.write(file.toPath(), knownHost.getBytes(), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        }
+    }
+
+    private boolean endsWithNewLine() throws IOException {
+        if (file.length() == 0) {
+            return true;
+        }
+        try (RandomAccessFile content = new RandomAccessFile(file, "r")) {
+            content.seek(content.length() - 1);
+            return content.read() == '\n';
         }
     }
 
