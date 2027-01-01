@@ -126,6 +126,8 @@ Both versions require Java 8. The milestone still ships the deprecated providers
   [FTP provider](./wagon-providers/wagon-ftp/).
 - **SSH** uses the `com.github.mwiede:jsch` fork. It has the same packages as `com.jcraft:jsch`, so keep only one of
   them on a class path. Pageant needs JNA, which is no longer a dependency.
+- **PuTTY.** A password for `plink` or `pscp` needs PuTTY 0.77 or later and does not work with KiTTY, see the
+  [external SSH provider](./wagon-providers/wagon-ssh-external/).
 - **SSH authentication** uses only the key named in `settings.xml` if there is one. Otherwise it tries the keys of the
   SSH agent and then a default key file, which is the first of `id_ecdsa`, `id_rsa` and `id_ed25519` that
   exists. `id_dsa` is no longer looked for.
