@@ -193,7 +193,8 @@ public class SftpWagon extends AbstractJschWagon {
 
             attrs = channel.stat(filename);
         } catch (SftpException e) {
-            if (e.toString().trim().endsWith("No such file")) {
+            // the text of the error depends on the server, the code does not
+            if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE || e.toString().trim().endsWith("No such file")) {
                 throw new ResourceDoesNotExistException(e.toString(), e);
             } else if (e.toString().trim().contains("Can't change directory")) {
                 throw new ResourceDoesNotExistException(e.toString(), e);
