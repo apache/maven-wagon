@@ -899,7 +899,9 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                 HttpHost proxyHost = new HttpHost(proxyInfo.getHost(), proxyInfo.getPort());
                 AuthScope proxyScope = getProxyBasicAuthScope().getScope(proxyHost);
 
-                if (credentialsProvider.getCredentials(proxyScope) != null) {
+                Credentials proxyCredentials = credentialsProvider.getCredentials(proxyScope);
+                // NTLM has to wait for the challenge of the proxy
+                if (proxyCredentials != null && !(proxyCredentials instanceof NTCredentials)) {
                     /* This is extremely ugly because we need to set challengeState to PROXY, but
                      * the constructor is deprecated. Alternatively, we could subclass BasicScheme
                      * to ProxyBasicScheme and set the state internally in the constructor.
