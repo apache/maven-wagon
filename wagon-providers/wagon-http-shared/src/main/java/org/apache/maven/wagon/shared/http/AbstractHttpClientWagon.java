@@ -901,6 +901,10 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         if (proxyInfo != null) {
             HttpHost proxy = new HttpHost(proxyInfo.getHost(), proxyInfo.getPort());
             requestConfigBuilder.setProxy(proxy);
+            if (proxyInfo.getNtlmHost() != null || proxyInfo.getNtlmDomain() != null) {
+                // HttpClient 5 does not select NTLM unless it is asked to
+                requestConfigBuilder.setProxyPreferredAuthSchemes(Collections.singletonList(StandardAuthScheme.NTLM));
+            }
         }
 
         requestConfigBuilder.setConnectTimeout(getTimeout(), TimeUnit.MILLISECONDS);
@@ -958,7 +962,8 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                 AuthScope proxyScope = getProxyBasicAuthScope().getScope(proxyHost);
 
                 Credentials proxyCredentials = credentialsProvider.getCredentials(proxyScope, null);
-                if (proxyCredentials != null) {
+                // NTLM has to wait for the challenge of the proxy, and a BasicScheme rejects its credentials
+                if (proxyCredentials != null && !(proxyCredentials instanceof NTCredentials)) {
                     // HttpClient 5 has no challenge state on the scheme; credentials are bound
                     // to the scheme and the AuthScope selects the right one from the cache.
                     BasicScheme proxyAuth = new BasicScheme(StandardCharsets.UTF_8);
