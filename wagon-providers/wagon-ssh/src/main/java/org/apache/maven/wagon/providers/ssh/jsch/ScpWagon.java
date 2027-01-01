@@ -281,6 +281,13 @@ public class ScpWagon extends AbstractJschWagon {
     public void fillOutputData(OutputData outputData) throws TransferFailedException {
         Resource resource = outputData.getResource();
 
+        if (resource.getName().indexOf('\n') >= 0) {
+            TransferFailedException e =
+                    new TransferFailedException("The name of an uploaded file contains a line break");
+            fireTransferError(resource, e, TransferEvent.REQUEST_PUT);
+            throw e;
+        }
+
         String basedir = getRepository().getBasedir();
 
         String path = getPath(basedir, resource.getName());
