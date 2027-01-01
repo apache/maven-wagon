@@ -39,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Uses a stand-in for the programs of PuTTY, which records its arguments and the password file.
  */
 @DisabledOnOs(OS.WINDOWS)
-class ScpExternalWagonPasswordTest {
+class ExternalScpWagonPasswordTest {
     private static final String PASSWORD = "s\u00e9cret pass";
 
     private final ScpExternalWagon wagon = new ScpExternalWagon();

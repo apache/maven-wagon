@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class ScpExternalWagonCommandTest {
+class ExternalScpWagonCommandTest {
     private final ScpExternalWagon wagon = new ScpExternalWagon();
 
     @ParameterizedTest
