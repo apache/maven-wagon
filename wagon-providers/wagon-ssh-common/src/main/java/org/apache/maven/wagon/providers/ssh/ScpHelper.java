@@ -108,11 +108,11 @@ public class ScpHelper {
     }
 
     /**
-     * The default key files to look for, in order. Ed25519 comes last because NIST deprecated curves below
-     * 384 bits, so a replacement key wins over an old <code>id_ed25519</code> next to it. <code>id_dsa</code>
-     * is not among them: OpenSSH no longer accepts DSA keys.
+     * The default key files to look for, in order. Only the first one that exists is tried, so
+     * <code>id_rsa</code> has to stay first: Wagon 3.5.3 uses it, and a server may know no other key.
+     * <code>id_dsa</code> is not among them: OpenSSH no longer accepts DSA keys.
      */
-    private static final String[] PRIVATE_KEY_NAMES = {"id_ecdsa", "id_rsa", "id_ed25519"};
+    private static final String[] PRIVATE_KEY_NAMES = {"id_rsa", "id_ecdsa", "id_ed25519"};
 
     private static File findPrivateKey() {
         String privateKeyDirectory = System.getProperty("wagon.privateKeyDirectory");

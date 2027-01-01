@@ -130,7 +130,7 @@ Both versions require Java 8. The milestone still ships the deprecated providers
 - **PuTTY.** A password for `plink` or `pscp` needs PuTTY 0.77 or later and does not work with KiTTY, see the
   [external SSH provider](./wagon-providers/wagon-ssh-external/).
 - **SSH authentication** uses only the key named in `settings.xml` if there is one. Otherwise it tries the keys of the
-  SSH agent and then a default key file, which is the first of `id_ecdsa`, `id_rsa` and `id_ed25519` that
+  SSH agent and then a default key file, which is the first of `id_rsa`, `id_ecdsa` and `id_ed25519` that
   exists. `id_dsa` is no longer looked for.
 - **SSH paths** are quoted, so the shell of the server no longer expands variables such as `$HOME` in the path of a
   repository URL. Write the absolute path instead.
