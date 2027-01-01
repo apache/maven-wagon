@@ -31,11 +31,9 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Random;
 
 import org.apache.maven.scm.CommandParameter;
 import org.apache.maven.scm.CommandParameters;
@@ -111,6 +109,11 @@ public class ScmWagon extends AbstractWagon {
     private boolean haveRecursiveCO;
 
     private File checkoutDirectory;
+
+    /**
+     * The parent of the checkout directory if none was configured.
+     */
+    private File temporaryDirectory;
 
     /**
      * Get the {@link ScmManager} used in this Wagon
@@ -199,34 +202,23 @@ public class ScmWagon extends AbstractWagon {
      * This will cleanup the checkout directory
      */
     public void openConnectionInternal() throws ConnectionException {
-        if (checkoutDirectory == null) {
-            checkoutDirectory = createCheckoutDirectory();
+        try {
+            if (checkoutDirectory == null) {
+                checkoutDirectory = createCheckoutDirectory();
+            }
+            if (checkoutDirectory.exists()) {
+                removeCheckoutDirectory();
+            }
+            Files.createDirectories(checkoutDirectory.toPath());
+        } catch (IOException e) {
+            throw new ConnectionException("Unable to create the checkout directory", e);
         }
-
-        if (checkoutDirectory.exists()) {
-            removeCheckoutDirectory();
-        }
-
-        checkoutDirectory.mkdirs();
     }
 
-    private File createCheckoutDirectory() {
-        File checkoutDirectory;
-
-        DecimalFormat fmt = new DecimalFormat("#####");
-
-        Random rand =
-                new Random(System.currentTimeMillis() + Runtime.getRuntime().freeMemory());
-
-        synchronized (rand) {
-            do {
-                checkoutDirectory = new File(
-                        System.getProperty("java.io.tmpdir"),
-                        "wagon-scm" + fmt.format(Math.abs(rand.nextInt())) + ".checkout");
-            } while (checkoutDirectory.exists());
-        }
-
-        return checkoutDirectory;
+    private File createCheckoutDirectory() throws IOException {
+        // a new directory, so the checkout cannot clash with that of another build
+        temporaryDirectory = Files.createTempDirectory("wagon-scm").toFile();
+        return new File(temporaryDirectory, "checkout");
     }
 
     private void removeCheckoutDirectory() throws ConnectionException {
@@ -608,6 +600,17 @@ public class ScmWagon extends AbstractWagon {
 
     public void closeConnection() throws ConnectionException {
         removeCheckoutDirectory();
+        if (temporaryDirectory != null) {
+            if (checkoutDirectory != null && temporaryDirectory.equals(checkoutDirectory.getParentFile())) {
+                checkoutDirectory = null;
+            }
+            try {
+                deleteDirectory(temporaryDirectory);
+            } catch (IOException e) {
+                throw new ConnectionException("Unable to cleanup checkout directory", e);
+            }
+            temporaryDirectory = null;
+        }
     }
 
     /**
