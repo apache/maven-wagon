@@ -39,8 +39,8 @@ import java.util.List;
 import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.zip.DeflaterInputStream;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.InflaterInputStream;
 
 import org.apache.maven.wagon.ConnectionException;
 import org.apache.maven.wagon.InputData;
@@ -176,7 +176,7 @@ public class LightweightHttpWagon extends StreamWagon {
                 }
                 boolean isDeflated = contentEncoding != null && "deflate".equalsIgnoreCase(contentEncoding);
                 if (isDeflated) {
-                    is = new DeflaterInputStream(is);
+                    is = new InflaterInputStream(is);
                 }
                 inputData.setInputStream(is);
                 resource.setLastModified(urlConnection.getLastModified());
