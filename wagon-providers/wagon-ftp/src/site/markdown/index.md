@@ -52,6 +52,12 @@ It enables Maven to use remote repositories stored in FTP servers and to deploy 
 A server which requires the data connection to reuse the TLS session of the control connection, the default of vsftpd
 and ProFTPD, rejects the protected data connection of this provider. Relax that requirement on the server, or set
 `dataChannelProtection` to `C` if the server accepts it.
+
+The certificate of an FTPS server has to be issued by an authority in the trust store of the JVM. For a self-signed
+certificate, import it into a copy of the JVM's `cacerts` file, because the copy replaces the original for every
+connection, and add `-Djavax.net.ssl.trustStore=/path/to/copy -Djavax.net.ssl.trustStorePassword=changeit` to
+`MAVEN_OPTS`. `changeit` is the default password of `cacerts`.
+
 # Sample Configuration
 
 ## pom.xml
