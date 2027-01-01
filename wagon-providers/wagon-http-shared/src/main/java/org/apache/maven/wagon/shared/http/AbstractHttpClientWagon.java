@@ -63,6 +63,8 @@ import org.apache.hc.client5.http.classic.methods.HttpHead;
 import org.apache.hc.client5.http.classic.methods.HttpPut;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequest;
 import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.cookie.BasicCookieStore;
+import org.apache.hc.client5.http.cookie.CookieStore;
 import org.apache.hc.client5.http.cookie.StandardCookieSpec;
 import org.apache.hc.client5.http.impl.ChainElement;
 import org.apache.hc.client5.http.impl.auth.BasicAuthCache;
@@ -576,6 +578,8 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
     private AuthCache authCache;
 
+    private CookieStore cookieStore;
+
     private Closeable closeable;
 
     /**
@@ -605,6 +609,8 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
         credentialsProvider = new BasicCredentialsProvider();
         authCache = new BasicAuthCache();
+        // the client is shared by all wagons and has a cookie store of its own
+        cookieStore = new BasicCookieStore();
 
         if (authenticationInfo != null) {
 
@@ -914,6 +920,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         HttpClientContext localContext = HttpClientContext.create();
         localContext.setCredentialsProvider(credentialsProvider);
         localContext.setAuthCache(authCache);
+        localContext.setCookieStore(cookieStore);
         localContext.setRequestConfig(requestConfigBuilder.build());
         if (config != null) {
             ConfigurationUtils.copyConfig(config, localContext);
