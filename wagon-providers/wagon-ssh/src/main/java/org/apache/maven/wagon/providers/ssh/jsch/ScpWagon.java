@@ -82,7 +82,8 @@ public class ScpWagon extends AbstractJschWagon {
             throws CommandExecutionException {
         if (permissions != null && permissions.getGroup() != null) {
             // executeCommand( "chgrp -f " + permissions.getGroup() + " " + getPath( basedir, resource.getName() ) );
-            executeCommand("chgrp -f " + permissions.getGroup() + " \"" + getPath(basedir, resource.getName()) + "\"");
+            executeCommand(
+                    "chgrp -f " + permissions.getGroup() + " " + ScpHelper.quote(getPath(basedir, resource.getName())));
         }
     }
 
@@ -196,7 +197,7 @@ public class ScpWagon extends AbstractJschWagon {
 
         String path = getPath(getRepository().getBasedir(), resource.getName());
         // String cmd = "scp -p -f " + path;
-        String cmd = "scp -p -f \"" + path + "\"";
+        String cmd = "scp -p -f " + ScpHelper.quote(path);
 
         fireTransferDebug("Executing command: " + cmd);
 
@@ -302,7 +303,7 @@ public class ScpWagon extends AbstractJschWagon {
         if (octalMode != null) {
             command += " -p";
         }
-        command += " -t \"" + path + "\"";
+        command += " -t " + ScpHelper.quote(path);
 
         fireTransferDebug("Executing command: " + command);
 

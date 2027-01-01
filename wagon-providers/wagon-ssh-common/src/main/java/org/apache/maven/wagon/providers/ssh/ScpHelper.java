@@ -179,6 +179,21 @@ public class ScpHelper {
         }
     }
 
+    /**
+     * Quotes a path for the POSIX shell that runs a remote command.
+     *
+     * @param path the path
+     * @return the path in double quotes, or in single quotes if it has a character that is special in double quotes
+     * @since 3.6.0
+     */
+    public static String quote(String path) {
+        if (path.indexOf('\\') < 0 && path.indexOf('"') < 0 && path.indexOf('$') < 0 && path.indexOf('`') < 0) {
+            return '"' + path + '"';
+        }
+        // Apache MINA SSHD removes the quotes of an scp path, but no backslashes
+        return path.indexOf('\'') < 0 ? "'" + path + "'" : '"' + path.replaceAll("[\\\\\"$`]", "\\\\$0") + '"';
+    }
+
     protected static String getPath(String basedir, String dir) {
         String path;
         path = basedir;
@@ -213,7 +228,7 @@ public class ScpHelper {
             }
 
             // String mkdirCmd = "mkdir -p " + path;
-            String mkdirCmd = "mkdir -p \"" + path + "\"";
+            String mkdirCmd = "mkdir -p " + quote(path);
 
             executor.executeCommand(mkdirCmd);
         } catch (CommandExecutionException e) {
@@ -235,19 +250,19 @@ public class ScpHelper {
         wagon.put(zipFile, getPath(destDir, zipFile.getName()));
 
         try {
-            executor.executeCommand("cd \"" + path + "\"; unzip -q -o \"" + zipFile.getName() + "\"; rm -f \""
-                    + zipFile.getName() + "\"");
+            String zipName = quote(zipFile.getName());
+            executor.executeCommand("cd " + quote(path) + "; unzip -q -o " + zipName + "; rm -f " + zipName);
 
             zipFile.delete();
 
             RepositoryPermissions permissions = repository.getPermissions();
 
             if (permissions != null && permissions.getGroup() != null) {
-                executor.executeCommand("chgrp -Rf " + permissions.getGroup() + " \"" + path + "\"");
+                executor.executeCommand("chgrp -Rf " + permissions.getGroup() + " " + quote(path));
             }
 
             if (permissions != null && permissions.getFileMode() != null) {
-                executor.executeCommand("chmod -Rf " + permissions.getFileMode() + " \"" + path + "\"");
+                executor.executeCommand("chmod -Rf " + permissions.getFileMode() + " " + quote(path));
             }
         } catch (CommandExecutionException e) {
             throw new TransferFailedException("Error performing commands for file transfer", e);
@@ -258,7 +273,7 @@ public class ScpHelper {
             throws TransferFailedException, ResourceDoesNotExistException, AuthorizationException {
         try {
             String path = getPath(repository.getBasedir(), destinationDirectory);
-            Streams streams = executor.executeCommand("ls -FlA \"" + path + "\"", false);
+            Streams streams = executor.executeCommand("ls -FlA " + quote(path), false);
 
             return new LSParser().parseFiles(streams.getOut());
         } catch (CommandExecutionException e) {
@@ -276,7 +291,7 @@ public class ScpHelper {
             throws TransferFailedException, AuthorizationException {
         try {
             String path = getPath(repository.getBasedir(), resourceName);
-            executor.executeCommand("ls \"" + path + "\"");
+            executor.executeCommand("ls " + quote(path));
 
             // Parsing of output not really needed as a failed ls results in a
             // CommandExecutionException on the 'ls' command.
@@ -299,7 +314,7 @@ public class ScpHelper {
             }
         }
 
-        String mkdirCmd = "mkdir -p \"" + path + "\"";
+        String mkdirCmd = "mkdir -p " + quote(path);
 
         if (umaskCmd != null) {
             mkdirCmd = umaskCmd + "; " + mkdirCmd;
