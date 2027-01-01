@@ -364,7 +364,7 @@ public class ScmWagon extends AbstractWagon {
 
             if (!scmFile.equals(source)) {
                 if (isDirectory) {
-                    copyDirectoryStructure(source, scmFile);
+                    copyDirectoryStructure(source, scmFile, checkoutDirectory.toPath());
                 } else {
                     copyFile(source, scmFile);
                 }
@@ -461,6 +461,11 @@ public class ScmWagon extends AbstractWagon {
 
         boolean added = false;
         try {
+            File existing = deepDir;
+            while (!existing.isDirectory()) {
+                existing = existing.getParentFile();
+            }
+            checkInside(checkoutDirectory.toPath(), existing.toPath());
             mkdirsThrow(deepDir, createdDirs);
             if (!createdDirs.isEmpty()) {
                 File topNewDir = createdDirs.get(0);
@@ -483,6 +488,15 @@ public class ScmWagon extends AbstractWagon {
         }
 
         return res;
+    }
+
+    /**
+     * Rejects a link of the repository that leads out of the checkout.
+     */
+    private static void checkInside(Path checkout, Path path) throws IOException {
+        if (!path.toRealPath().startsWith(checkout.toRealPath())) {
+            throw new IOException(path + " is a link to a location outside of the checkout");
+        }
     }
 
     private static void mkdirsThrow(File f, List<File> createdDirs) throws IOException {
@@ -652,6 +666,8 @@ public class ScmWagon extends AbstractWagon {
                 throw new ResourceDoesNotExistException("Unable to find resource " + destination + " after checkout");
             }
 
+            checkInside(checkoutDirectory.toPath(), scmFile.toPath());
+
             if (!scmFile.equals(destination)) {
                 copyFile(scmFile, destination);
             }
@@ -792,6 +808,11 @@ public class ScmWagon extends AbstractWagon {
      * inside the source instead of copying it into itself.
      */
     static void copyDirectoryStructure(final File source, final File target) throws IOException {
+        copyDirectoryStructure(source, target, null);
+    }
+
+    private static void copyDirectoryStructure(final File source, final File target, final Path checkout)
+            throws IOException {
         final Path sourcePath = source.toPath();
         final Path targetPath = target.toPath();
         final Path absoluteSource = sourcePath.toAbsolutePath().normalize();
@@ -806,7 +827,14 @@ public class ScmWagon extends AbstractWagon {
                         if (dir.toAbsolutePath().normalize().equals(absoluteTarget)) {
                             return FileVisitResult.SKIP_SUBTREE;
                         }
-                        Files.createDirectories(targetPath.resolve(sourcePath.relativize(dir)));
+                        Path directory = targetPath.resolve(sourcePath.relativize(dir));
+                        // before JDK 12 createDirectories fails for a link to a directory
+                        if (!Files.isDirectory(directory)) {
+                            Files.createDirectories(directory);
+                        }
+                        if (checkout != null) {
+                            checkInside(checkout, directory);
+                        }
                         return FileVisitResult.CONTINUE;
                     }
 
