@@ -28,13 +28,36 @@ under the License.
 
 This component is an implementation of Wagon provider for SSH servers access.
 
-It enables Maven to deploy artifacts and sites to SSH servers. it uses an external SSH program that has to be already installed in the system.
+It enables Maven to deploy artifacts and sites to SSH servers. It uses an external SSH program that has to be already installed in the system.
 
 Getting files from SSH servers is not fully tested.
 
 # Features
 
 - Deploy files and directories to SSH servers
+
+# Configuration
+
+Set these elements in the `<configuration>` of the matching `<server>` in `settings.xml`:
+
+| Element | Default | Meaning |
+| --- | --- | --- |
+| `sshExecutable` | `ssh` | command that runs a command on the server |
+| `scpExecutable` | `scp` | command that copies a file |
+| `sshArgs` | none | additional arguments for `sshExecutable` |
+| `scpArgs` | none | additional arguments for `scpExecutable` |
+
+Spaces separate arguments, and single or double quotes group them. Arguments with an unmatched quote are ignored with a
+warning.
+
+# Uploads
+
+Wagon uploads a directory as a ZIP archive and extracts it on the server, which needs the `unzip` command for this. The
+upload fails if the archive cannot be extracted.
+
+If the path of an uploaded file contains a space or another character that a shell can interpret, Wagon uploads the file
+under a temporary name and copies it on the server. The temporary file is in the directory of the target, or in the login
+directory if the path of that directory contains such a character too. The user needs write access there.
 
 # PuTTY
 

@@ -191,13 +191,17 @@ Where the shipped providers stand:
 
 "no" in the `getFileList` column means the inherited `UnsupportedOperationException`.
 
+Over FTP, SSH and WebDAV, `getFileList` returns only plain names, and the name of a directory ends with a
+slash. It leaves out an entry whose name contains any other slash or a backslash.
+
 ## Repository URLs and credentials
 
 `Repository.setUrl(String)` parses the URL into protocol, host, port and base
 directory. It also understands credentials embedded in the URL: if the authority
 contains `user` or `user:password`, they are extracted into
 `Repository.getUsername()`/`getPassword()` **and stripped from the stored URL**, so
-`getUrl()` afterwards no longer contains them.
+`getUrl()` afterwards no longer contains them. A password without a user name, as in
+`https://:password@example.org/`, is removed from the URL as well.
 
 When you call `connect` without an `AuthenticationInfo`, or with one whose user name
 is `null`, `AbstractWagon` falls back to the credentials parsed out of the URL.
@@ -277,7 +281,8 @@ For uploads, prefer
 `putFromStream(InputStream, String destination, long contentLength, long lastModified)`.
 The two-argument `putFromStream(InputStream, String)` is deprecated. Supplying the length
 lets `wagon-http` send a `Content-Length` header. An upload of unknown length may require
-chunked transfer encoding, which some servers reject.
+chunked transfer encoding, which some servers reject. The HTTP and WebDAV providers read exactly the
+given number of bytes from the stream, and the upload fails if the stream ends earlier.
 
 `StreamingWagon` lets callers supply a stream without creating a temporary file.
 [HTTP lightweight](./wagon-providers/wagon-http-lightweight/) streams downloads but buffers
@@ -313,6 +318,9 @@ Three implementations ship in the API module:
 
 Wagon calls `transferProgress` on the transfer thread, so a slow listener slows the transfer.
 Use the byte count passed to the listener. The last event can cover just one byte.
+When an HTTP or WebDAV upload is sent again, for example after a redirect or a retry, the listener receives
+`transferStarted` again and the content from its first byte. Reset a counter or a digest in that method,
+as `ChecksumObserver` does.
 `AbstractWagon` selects a buffer capacity between 4 KiB and 512 KiB based on the content
 length and uses 4 KiB when the length is unknown.
 

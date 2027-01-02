@@ -34,7 +34,7 @@ Choose a provider for the protocol your repository uses.
 | Provider | URL schemes | Implementation |
 | --- | --- | --- |
 | [File](./wagon-providers/wagon-file/) | `file` | Local file system |
-| [HTTP](./wagon-providers/wagon-http/) | `http`, `https` | Apache HttpClient 5 ([configuration](https://maven.apache.org/guides/mini/guide-http-settings.html)) |
+| [HTTP](./wagon-providers/wagon-http/) | `http`, `https` | Apache HttpClient 5 ([configuration](./wagon-providers/wagon-http/#Configuration)) |
 | [HTTP lightweight](./wagon-providers/wagon-http-lightweight/) | `http`, `https` | JDK `HttpURLConnection` |
 | [WebDAV](./wagon-providers/wagon-webdav-jackrabbit/) | `dav`, `davs`, `dav+http`, `dav+https` | Apache HttpClient 5 |
 | [FTP](./wagon-providers/wagon-ftp/) | `ftp`, `ftps`, `ftph` | Apache Commons Net |
@@ -144,6 +144,8 @@ Both versions require Java 8. The milestone still ships the deprecated providers
   repository URL. Write the absolute path instead.
 - **Directory uploads over SSH** now use the configured directory mode. If no file mode is configured, it also
   limits the mode of the uploaded files.
+- **SFTP uploads** of large files can take longer, because JSch now waits for the server to confirm written data so that an
+  upload does not hang. `-Djsch.use_sftp_write_flush_workaround=no` turns this off.
 - **Old SSH servers.** `ssh-rsa` host keys and signatures, SHA-1 key exchange and CBC ciphers are off by default, so a
   server that supports nothing newer fails with `Algorithm negotiation fail` or `Auth fail`. Name the algorithms it
   needs in a system property, for example `-Djsch.server_host_key=ssh-rsa`, `-Djsch.client_pubkey=ssh-rsa`,
@@ -160,6 +162,11 @@ Both versions require Java 8. The milestone still ships the deprecated providers
 - **HTTP credentials** of a repository without a port in its URL are used for the default port of the protocol.
   `http` credentials are also used for `https` on port 443. If the repository redirects to another port that needs
   them, set the `port` of `basicAuth` to `ANY`.
+- **HTTP cookies** are kept from `connect` to `disconnect` and are not shared with other connections. Earlier versions
+  shared them between all connections in the JVM.
+- **HTTP lightweight** follows the same rules for redirects, headers and credentials, but it has no `basicAuth` setting.
+  See the [HTTP lightweight provider](./wagon-providers/wagon-http-lightweight/).
+- **SCM links.** A transfer with `wagon-scm` fails if a symbolic link in the repository leads out of the checkout.
 
 ## Transfer fixes since 3.5.3
 
@@ -176,6 +183,15 @@ Both versions require Java 8. The milestone still ships the deprecated providers
 - The upload of a stream is repeated with its content if the server answers HTTP 429. Earlier versions
   repeated the request without the content. If `http.protocol.expect-continue` is set to `false`, the stream
   is not buffered and the upload fails.
+- If an HTTP or WebDAV upload is sent again after a redirect or a retry, listeners receive `transferStarted` again, so
+  `ChecksumObserver` returns the checksum of the file and not of the content sent twice.
+- An HTTP or WebDAV upload of a stream with a known length reads exactly that length and fails if the stream ends early.
+- `getIfNewer` sends `If-Modified-Since` in the date format of the HTTP standard, so a strict server can answer that the
+  file has not changed.
+- [HTTP lightweight](./wagon-providers/wagon-http-lightweight/) reads responses compressed with `deflate` correctly.
+- The upload of a directory with `scpexe` fails if the server cannot extract the archive, for example because `unzip` is
+  not installed. Earlier versions reported success.
+- After `getIfNewer` skipped an unchanged file over FTP, `resourceExists` no longer returns `false` for it.
 - [WebDAV](./wagon-providers/wagon-webdav-jackrabbit/) listings preserve literal plus signs and
   include children listed before their parent, even when a reverse proxy changes the path.
 
