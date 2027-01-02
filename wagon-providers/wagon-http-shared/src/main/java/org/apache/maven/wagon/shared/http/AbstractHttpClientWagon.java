@@ -22,6 +22,7 @@ import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 
 import java.io.Closeable;
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -171,9 +172,20 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                         // Files.copy would replace the file by one without the permissions of a temporary file
                         try (OutputStream output = Files.newOutputStream(buffer)) {
                             byte[] bytes = new byte[8192];
-                            int count;
-                            while ((count = stream.read(bytes)) >= 0) {
+                            long remaining = resource.getContentLength();
+                            while (remaining != 0) {
+                                int limit = remaining < 0 ? bytes.length : (int) Math.min(bytes.length, remaining);
+                                int count = stream.read(bytes, 0, limit);
+                                if (count < 0) {
+                                    if (remaining > 0) {
+                                        throw new EOFException("Missing " + remaining + " bytes of HTTP PUT body");
+                                    }
+                                    break;
+                                }
                                 output.write(bytes, 0, count);
+                                if (remaining > 0) {
+                                    remaining -= count;
+                                }
                             }
                         }
                     } catch (IOException | RuntimeException e) {
@@ -263,8 +275,14 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
                 long remaining = this.length < 0L ? Long.MAX_VALUE : this.length;
                 while (remaining > 0L) {
+                    // Do not read past the declared length: the stream can block or fail there.
+                    ((Buffer) buffer).limit((int) Math.min(buffer.capacity(), remaining));
                     int read = input.read(buffer);
                     if (read == -1) {
+                        if (this.length >= 0L) {
+                            throw new EOFException("Missing " + (remaining - ((Buffer) buffer).position())
+                                    + " bytes of HTTP PUT body");
+                        }
                         // EOF, but some data has not been written yet.
                         if (((Buffer) buffer).position() != 0) {
                             ((Buffer) buffer).flip();
@@ -279,7 +297,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
                     // Prevent minichunking/fragmentation: when less than half the buffer is utilized,
                     // read some more bytes before writing and firing progress.
-                    if (((Buffer) buffer).position() < halfBufferCapacity) {
+                    if (((Buffer) buffer).position() < Math.min(halfBufferCapacity, remaining)) {
                         continue;
                     }
 
