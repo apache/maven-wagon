@@ -118,6 +118,7 @@ public class WagonRedirectStrategy extends DefaultRedirectStrategy {
                             .fireDebug(String.format(
                                     "Following redirect from '%s' to '%s'",
                                     request.getRequestLine().getUri(), uri.toASCIIString()));
+                    whe.resetProgress();
                     httpWagon.getTransferEventSupport().fireTransferStarted(transferEvent);
                 } else {
                     LOGGER.warn(

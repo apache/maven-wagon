@@ -131,6 +131,8 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
         private boolean repeatable;
 
+        private boolean sentProgress;
+
         private boolean streamRead;
 
         private WagonHttpEntity(final InputStream stream, final Resource resource, final Wagon wagon, final File source)
@@ -179,9 +181,18 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
             return repeatable || !streamRead;
         }
 
+        void resetProgress() {
+            sentProgress = false;
+        }
+
         public void writeTo(final OutputStream output) throws IOException {
             if (output == null) {
                 throw new NullPointerException("output cannot be null");
+            }
+            // HttpClient can replay a body without returning to put() between attempts.
+            if (sentProgress) {
+                firePutStarted(resource, source);
+                resetProgress();
             }
             TransferEvent transferEvent =
                     new TransferEvent(wagon, resource, TransferEvent.TRANSFER_PROGRESS, TransferEvent.REQUEST_PUT);
@@ -201,6 +212,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                         // EOF, but some data has not been written yet.
                         if (((Buffer) buffer).position() != 0) {
                             ((Buffer) buffer).flip();
+                            sentProgress = true;
                             fireTransferProgress(transferEvent, buffer.array(), ((Buffer) buffer).limit());
                             output.write(buffer.array(), 0, ((Buffer) buffer).limit());
                             ((Buffer) buffer).clear();
@@ -216,6 +228,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                     }
 
                     ((Buffer) buffer).flip();
+                    sentProgress = true;
                     fireTransferProgress(transferEvent, buffer.array(), ((Buffer) buffer).limit());
                     output.write(buffer.array(), 0, ((Buffer) buffer).limit());
                     remaining -= ((Buffer) buffer).limit();
@@ -707,6 +720,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
         HttpPut putMethod = new HttpPut(url);
 
+        httpEntity.resetProgress();
         firePutStarted(resource, source);
 
         try {
