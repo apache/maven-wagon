@@ -287,8 +287,9 @@ public class ScpHelper {
             throws CommandExecutionException {
         String removeCommand = "rm -f " + quote(getPath(path, zipName));
         try {
-            executor.executeCommand(
-                    getUmaskCommand(permissions) + "cd " + quote(path) + " && unzip -q -o " + quote(zipName));
+            // After a write error unzip asks whether to continue, and nobody can answer
+            executor.executeCommand(getUmaskCommand(permissions) + "cd " + quote(path) + " && unzip -q -o "
+                    + quote(zipName) + " < /dev/null");
         } catch (CommandExecutionException e) {
             try {
                 executor.executeCommand(removeCommand);
