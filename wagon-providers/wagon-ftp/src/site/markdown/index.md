@@ -103,5 +103,5 @@ connection, and add `-Djavax.net.ssl.trustStore=/path/to/copy -Djavax.net.ssl.tr
             </configuration>
         </server>
     </servers>
-<settings>
+</settings>
 ```

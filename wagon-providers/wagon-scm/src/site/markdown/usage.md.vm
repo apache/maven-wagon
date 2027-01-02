@@ -37,7 +37,10 @@ You need to add some extensions to your pom:
 
 and use URLs in the [SCM format](/scm/scm-url-format.html).
 
-For non-subversion SCM, you can include the elements `scmVersionType` and `scmVersion` in your `settings.xml` file to specify a branch or tag to use. The value of `scmVersionType` must be one of `branch` or `tag`. There is no default value for `scmVersionType` so you _MUST_ specify it with `scmVersion` in order to have any effect.
+For non-subversion SCM, you can include the elements `scmVersionType` and `scmVersion` in your `settings.xml` file to specify a branch, tag or revision to use. The value of `scmVersionType` must be one of `branch`, `tag` or `revision`. There is no default value for `scmVersionType` so you _MUST_ specify it with `scmVersion` in order to have any effect.
+
+Wagon checks out the files into a new temporary directory and deletes it at the end. To use another directory, set
+`checkoutDirectory`. Wagon deletes that directory and its content too, before and after the transfers.
 
 # Deploying your Maven site to SCM
 

@@ -43,10 +43,11 @@ Starting with version 2.0, a pooled http connection manager is used. You can con
 Other features can be configured through system properties:
 
 - `maven.wagon.http.ssl.insecure` = `true`/`false` (`false` by default), enable/disable relaxed check of public key certificates (e.g. self-signed ones). Relaxed check means that any chain with 1 or more certificates will be considered valid if all the certificate dates in the chain are valid (dates check can be overridden as well - see below). Setting it to `true` also enables usage of the following properties:
-    - `maven.wagon.http.ssl.allowall` = `true`/`false` (`false` by default), whether to match the server's X.509 certificate against a requested IP/DNS name. If `false`/unset, a regular server check will be used, which means that the server's IP/DNS must match either the first CN, the Subject field or one of the Subject Alternative Name extension values (in case Subject or SAN type is either `dNSName` or `iPAddress` - see [RFC 5280 for more details](https://tools.ietf.org/html/rfc5280)). Otherwise, no such matching will be applied.
+    - `maven.wagon.http.ssl.allowall` = `true`/`false` (`false` by default), whether to skip the check of the server's host name. If `false`/unset, the host name or IP address in the URL must match a subject alternative name of the certificate. The common name (CN) is used only if the certificate has no subject alternative names.
     - `maven.wagon.http.ssl.ignore.validity.dates` = `true`/`false` (`false` by default), whether to ignore issues with certificate dates (i.e. when a certificate is expired or not yet valid).
 - `maven.wagon.rto` = time in ms (default 1800000), read time out.
 - `maven.wagon.http.allowInsecureRedirects` = `true`/`false` (`false` by default), also follow redirects from `https` to `http`.
+- `maven.wagon.http.originScopedHeaders` = `true`/`false` (`true` by default), send the headers configured for a repository only to its origin. `false` also sends them to other hosts on a redirect.
 
 Since version 3.2, the retry handler can be configured with system properties:
 
