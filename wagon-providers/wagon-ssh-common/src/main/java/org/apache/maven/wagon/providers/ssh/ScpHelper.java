@@ -239,26 +239,31 @@ public class ScpHelper {
             throw new TransferFailedException("Error performing commands for file transfer", e);
         }
 
-        File zipFile;
+        File zipFile = null;
         try {
-            zipFile = File.createTempFile("wagon", ".zip");
-            zipFile.deleteOnExit();
-
             List<String> files = getFileNames(sourceDirectory);
 
-            createZip(files, zipFile, sourceDirectory);
+            // unzip reports an archive without entries as an error
+            if (!files.isEmpty()) {
+                zipFile = File.createTempFile("wagon", ".zip");
+                zipFile.deleteOnExit();
+
+                createZip(files, zipFile, sourceDirectory);
+            }
         } catch (IOException e) {
             throw new TransferFailedException("Unable to create ZIP archive of directory", e);
         }
 
-        wagon.put(zipFile, getPath(destDir, zipFile.getName()));
+        if (zipFile != null) {
+            wagon.put(zipFile, getPath(destDir, zipFile.getName()));
+        }
 
         try {
-            String zipName = quote(zipFile.getName());
-            executor.executeCommand(getUmaskCommand(repository.getPermissions()) + "cd " + quote(path)
-                    + "; unzip -q -o " + zipName + "; rm -f " + zipName);
+            if (zipFile != null) {
+                extract(path, zipFile.getName(), repository.getPermissions());
 
-            zipFile.delete();
+                zipFile.delete();
+            }
 
             RepositoryPermissions permissions = repository.getPermissions();
 
@@ -272,6 +277,27 @@ public class ScpHelper {
         } catch (CommandExecutionException e) {
             throw new TransferFailedException("Error performing commands for file transfer", e);
         }
+    }
+
+    /**
+     * Extracts an archive on the server and removes it, also after a failure. These are two commands, because the login
+     * shells of users do not agree on how to keep the exit status of the first one.
+     */
+    private void extract(String path, String zipName, RepositoryPermissions permissions)
+            throws CommandExecutionException {
+        String removeCommand = "rm -f " + quote(getPath(path, zipName));
+        try {
+            executor.executeCommand(
+                    getUmaskCommand(permissions) + "cd " + quote(path) + " && unzip -q -o " + quote(zipName));
+        } catch (CommandExecutionException e) {
+            try {
+                executor.executeCommand(removeCommand);
+            } catch (CommandExecutionException suppressed) {
+                e.addSuppressed(suppressed);
+            }
+            throw e;
+        }
+        executor.executeCommand(removeCommand);
     }
 
     public List<String> getFileList(String destinationDirectory, Repository repository)
