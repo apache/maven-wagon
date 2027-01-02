@@ -22,6 +22,7 @@ import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 
 import java.io.Closeable;
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -207,8 +208,14 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
                 long remaining = this.length < 0L ? Long.MAX_VALUE : this.length;
                 while (remaining > 0L) {
+                    // Do not read past the declared length: the stream can block or fail there.
+                    ((Buffer) buffer).limit((int) Math.min(buffer.capacity(), remaining));
                     int read = input.read(buffer);
                     if (read == -1) {
+                        if (this.length >= 0L) {
+                            throw new EOFException("Missing " + (remaining - ((Buffer) buffer).position())
+                                    + " bytes of HTTP PUT body");
+                        }
                         // EOF, but some data has not been written yet.
                         if (((Buffer) buffer).position() != 0) {
                             ((Buffer) buffer).flip();
@@ -223,7 +230,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
                     // Prevent minichunking/fragmentation: when less than half the buffer is utilized,
                     // read some more bytes before writing and firing progress.
-                    if (((Buffer) buffer).position() < halfBufferCapacity) {
+                    if (((Buffer) buffer).position() < Math.min(halfBufferCapacity, remaining)) {
                         continue;
                     }
 
