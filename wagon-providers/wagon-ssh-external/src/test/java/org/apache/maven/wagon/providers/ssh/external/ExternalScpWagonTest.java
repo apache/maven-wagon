@@ -24,17 +24,24 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.maven.wagon.CommandExecutionException;
+import org.apache.maven.wagon.Streams;
 import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.authentication.AuthenticationInfo;
 import org.apache.maven.wagon.observers.Debug;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.resource.Resource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,6 +58,43 @@ import static org.mockito.Mockito.when;
  * Unit tests for {@link ScpExternalWagon} that do not require an active SSH daemon.
  */
 public class ExternalScpWagonTest {
+    @Test
+    void stagesBesideTheTargetWhenTheDirectoryNeedsNoEscaping() {
+        assertEquals("/repo/sub/", ScpExternalWagon.stagingDirectory("/repo/sub/a b"));
+        assertEquals("", ScpExternalWagon.stagingDirectory("/my repo/a b"));
+        assertEquals("", ScpExternalWagon.stagingDirectory("relative/a b"));
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void uploadsANameWithASpaceThroughTheTargetDirectory(@TempDir Path temp) throws Exception {
+        List<String> commands = new ArrayList<>();
+        ScpExternalWagon wagon = new ScpExternalWagon() {
+            @Override
+            public Streams executeCommand(String command, boolean ignoreFailures) {
+                commands.add(command);
+                return new Streams();
+            }
+        };
+        // takes the arguments of scp and succeeds
+        wagon.setScpExecutable("true");
+        StringBuilder log = new StringBuilder();
+        wagon.addSessionListener(new Debug() {
+            @Override
+            public void debug(String message) {
+                log.append(message).append('\n');
+            }
+        });
+        wagon.connect(new Repository("test", "scpexe://localhost/repo"), new AuthenticationInfo());
+
+        wagon.put(Files.createFile(temp.resolve("source")).toFile(), "sub/a b");
+
+        assertEquals(3, commands.size(), commands::toString);
+        String staged = commands.get(2).substring("rm -f ".length());
+        assertTrue(staged.startsWith("/repo/sub/wagon-"), staged);
+        assertEquals("cp " + staged + " \"/repo/sub/a b\"", commands.get(1));
+        assertTrue(log.toString().contains("source localhost:" + staged), log.toString());
+    }
 
     @Test
     public void testIsPuTTY() {

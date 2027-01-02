@@ -291,13 +291,19 @@ public class ScpExternalWagon extends AbstractWagon implements CommandExecutor {
         return cl;
     }
 
+    static String stagingDirectory(String path) {
+        String parent = path.substring(0, path.lastIndexOf('/') + 1);
+        // Only pass plain absolute paths to both the remote shell and the SFTP-based scp.
+        return parent.startsWith("/") && !SPECIAL_CHARACTER.matcher(parent).find() ? parent : "";
+    }
+
     /**
      * Uploads to a plain name and lets the shell of the server copy the file, because the versions of scp do not agree
      * on how to escape the target of an upload.
      */
     private void putThroughPlainName(Resource resource, File source, String path)
             throws TransferFailedException, ResourceDoesNotExistException, AuthorizationException {
-        String plainName = "wagon-" + UUID.randomUUID();
+        String plainName = stagingDirectory(path) + "wagon-" + UUID.randomUUID();
         try {
             executeScpCommand(resource, source, true, buildCommandLine(resource, source, true, plainName));
             executeCommand("cp " + plainName + " " + ScpHelper.quote(path));
