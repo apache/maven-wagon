@@ -16,7 +16,7 @@
 #
 # see https://s.apache.org/asfyaml
 github:
-  description: "Apache Maven Wagon"
+  description: "Transport library for Apache Maven: download and upload files over HTTP, WebDAV, FTP, SSH and SCM"
   homepage: https://maven.apache.org/wagon/
   labels:
     - java
