@@ -152,6 +152,8 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
         private boolean repeatable;
 
+        private boolean sentProgress;
+
         private WagonHttpEntity(final InputStream stream, final Resource resource, final Wagon wagon, final File source)
                 throws TransferFailedException {
             super((org.apache.hc.core5.http.ContentType) null, null, false);
@@ -236,9 +238,18 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
             }
         }
 
+        void resetProgress() {
+            sentProgress = false;
+        }
+
         public void writeTo(final OutputStream output) throws IOException {
             if (output == null) {
                 throw new NullPointerException("output cannot be null");
+            }
+            // HttpClient can replay a body without returning to put() between attempts.
+            if (sentProgress) {
+                firePutStarted(resource, bufferedStream == null ? source : null);
+                resetProgress();
             }
             TransferEvent transferEvent =
                     new TransferEvent(wagon, resource, TransferEvent.TRANSFER_PROGRESS, TransferEvent.REQUEST_PUT);
@@ -257,6 +268,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                         // EOF, but some data has not been written yet.
                         if (((Buffer) buffer).position() != 0) {
                             ((Buffer) buffer).flip();
+                            sentProgress = true;
                             fireTransferProgress(transferEvent, buffer.array(), ((Buffer) buffer).limit());
                             output.write(buffer.array(), 0, ((Buffer) buffer).limit());
                             ((Buffer) buffer).clear();
@@ -272,6 +284,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
                     }
 
                     ((Buffer) buffer).flip();
+                    sentProgress = true;
                     fireTransferProgress(transferEvent, buffer.array(), ((Buffer) buffer).limit());
                     output.write(buffer.array(), 0, ((Buffer) buffer).limit());
                     remaining -= ((Buffer) buffer).limit();
@@ -739,7 +752,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         }
     }
 
-    private void put(Resource resource, File source, HttpEntity httpEntity)
+    private void put(Resource resource, File source, WagonHttpEntity httpEntity)
             throws TransferFailedException, AuthorizationException, ResourceDoesNotExistException {
         put(resource, source, httpEntity, buildUrl(resource));
     }
@@ -764,12 +777,12 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
         return EncodingUtil.encodeURLToString(getRepository().getUrl(), resourceName);
     }
 
-    private void put(Resource resource, File source, HttpEntity httpEntity, String url)
+    private void put(Resource resource, File source, WagonHttpEntity httpEntity, String url)
             throws TransferFailedException, AuthorizationException, ResourceDoesNotExistException {
         put(getInitialBackoffSeconds(), resource, source, httpEntity, url);
     }
 
-    private void put(int wait, Resource resource, File source, HttpEntity httpEntity, String url)
+    private void put(int wait, Resource resource, File source, WagonHttpEntity httpEntity, String url)
             throws TransferFailedException, AuthorizationException, ResourceDoesNotExistException {
 
         // Parent directories need to be created before posting
@@ -783,6 +796,7 @@ public abstract class AbstractHttpClientWagon extends StreamWagon {
 
         HttpPut putMethod = new HttpPut(url);
 
+        httpEntity.resetProgress();
         firePutStarted(resource, source);
 
         try {
