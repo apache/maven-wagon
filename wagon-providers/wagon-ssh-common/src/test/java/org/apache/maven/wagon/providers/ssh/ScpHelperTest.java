@@ -31,8 +31,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import org.apache.maven.wagon.CommandExecutionException;
 import org.apache.maven.wagon.CommandExecutor;
 import org.apache.maven.wagon.Streams;
+import org.apache.maven.wagon.TransferFailedException;
 import org.apache.maven.wagon.authentication.AuthenticationInfo;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.repository.RepositoryPermissions;
@@ -45,6 +47,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -104,6 +107,7 @@ public class ScpHelperTest {
 
     @Test
     void quotesThePathOfEveryCommand(@TempDir Path source) throws Exception {
+        Files.createFile(source.resolve("page"));
         List<String> commands = new ArrayList<>();
         CommandExecutor executor = executor(commands, "");
         ScpHelper helper = new ScpHelper(executor);
@@ -113,21 +117,54 @@ public class ScpHelperTest {
         helper.createRemoteDirectories("/repo/$(b)", null);
         helper.putDirectory(executor, source.toFile(), "$(b)");
 
-        assertEquals(7, commands.size(), commands::toString);
+        assertEquals(8, commands.size(), commands::toString);
         for (String command : commands) {
-            assertTrue(command.contains("'/repo/$(b)'"), command);
+            assertTrue(command.contains("'/repo/$(b)"), command);
         }
     }
 
     @Test
     void appliesTheDirectoryModeToAnUploadedDirectory(@TempDir Path source) throws Exception {
+        Files.createFile(source.resolve("page"));
         List<String> commands = new ArrayList<>();
         CommandExecutor executor = executor(commands, "");
 
         new ScpHelper(executor).putDirectory(executor, source.toFile(), "dir");
 
         assertEquals("umask 2; mkdir -p \"/repo/dir\"", commands.get(0));
-        assertTrue(commands.get(1).startsWith("umask 2; cd \"/repo/dir\"; unzip "), commands::toString);
+        assertTrue(commands.get(1).startsWith("umask 2; cd \"/repo/dir\" && unzip "), commands::toString);
+        assertTrue(commands.get(2).startsWith("rm -f \"/repo/dir/wagon"), commands::toString);
+    }
+
+    @Test
+    void reportsAFailedExtractionAndRemovesTheArchive(@TempDir Path source) throws Exception {
+        Files.createFile(source.resolve("page"));
+        List<String> commands = new ArrayList<>();
+        CommandExecutionException failure = new CommandExecutionException("Exit code: 9");
+        CommandExecutor executor = executor(commands, "", failure);
+
+        TransferFailedException e = assertThrows(
+                TransferFailedException.class,
+                () -> new ScpHelper(executor).putDirectory(executor, source.toFile(), "dir"));
+
+        assertSame(failure, e.getCause());
+        assertEquals(3, commands.size(), commands::toString);
+        assertTrue(commands.get(2).startsWith("rm -f \"/repo/dir/wagon"), commands::toString);
+    }
+
+    @Test
+    void createsAnEmptyDirectoryWithoutAnArchive(@TempDir Path source) throws Exception {
+        List<String> commands = new ArrayList<>();
+        CommandExecutor executor = executor(commands, "");
+
+        new ScpHelper(executor).putDirectory(executor, source.toFile(), "dir");
+
+        assertEquals(
+                Arrays.asList(
+                        "umask 2; mkdir -p \"/repo/dir\"",
+                        "chgrp -Rf group \"/repo/dir\"",
+                        "chmod -Rf 664 \"/repo/dir\""),
+                commands);
     }
 
     @Test
@@ -143,6 +180,11 @@ public class ScpHelperTest {
     }
 
     private static CommandExecutor executor(List<String> commands, String output) {
+        return executor(commands, output, null);
+    }
+
+    private static CommandExecutor executor(
+            List<String> commands, String output, CommandExecutionException extractionFailure) {
         Repository repository = new Repository("test", "scp://host/repo");
         RepositoryPermissions permissions = new RepositoryPermissions();
         permissions.setDirectoryMode("775");
@@ -156,6 +198,9 @@ public class ScpHelperTest {
                     }
                     if (method.getName().equals("executeCommand")) {
                         commands.add((String) args[0]);
+                        if (extractionFailure != null && ((String) args[0]).contains("unzip")) {
+                            throw extractionFailure;
+                        }
                     }
                     Streams streams = new Streams();
                     streams.setOut(output);
