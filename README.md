@@ -28,9 +28,39 @@ The [Maven Site Plugin](https://maven.apache.org/plugins/maven-site-plugin/examp
 sites with it. Maven itself can use it for artifacts, see the
 [resolver transport guide](https://maven.apache.org/guides/mini/guide-resolver-transport.html).
 
+## Providers
+
+| Artifact | URL schemes |
+| --- | --- |
+| `wagon-file` | `file` |
+| `wagon-http` | `http`, `https` |
+| `wagon-http-lightweight` | `http`, `https` |
+| `wagon-webdav-jackrabbit` | `dav`, `davs`, `dav+http`, `dav+https` |
+| `wagon-ftp` | `ftp`, `ftps`, `ftph` |
+| `wagon-ssh` | `scp`, `sftp` |
+| `wagon-ssh-external` | `scpexe` |
+| `wagon-scm` | `scm` |
+
+Some of them are [deprecated](src/site/markdown/index.md#deprecation-notice).
+
+To deploy with a protocol that Maven does not support itself, add the provider to the POM as an extension, and use its
+scheme in the URL of the repository or site in `distributionManagement`:
+
+```xml
+<build>
+  <extensions>
+    <extension>
+      <groupId>org.apache.maven.wagon</groupId>
+      <artifactId>wagon-ssh</artifactId>
+      <version><!-- the latest release --></version>
+    </extension>
+  </extensions>
+</build>
+```
+
 ## Documentation
 
-- [Introduction](src/site/markdown/index.md): the providers, upgrade notes and deprecated providers
+- [Introduction](src/site/markdown/index.md): the providers and the upgrade notes
 - [User guide](src/site/markdown/user-guide.md): URL schemes, authentication, proxies, timeouts
 - [HTTP settings guide](https://maven.apache.org/guides/mini/guide-http-settings.html): headers, timeouts and
   authentication of the HTTP provider
@@ -49,8 +79,7 @@ A change goes to `master` first and is then ported to `wagon-3.x` where it appli
 
 ## Build
 
-Wagon runs on Java 8 or later. For a local build, use JDK 17 and install the Subversion
-command-line client (`svn`) for the SCM tests. The GitHub build excludes JDK 25.
+Use JDK 17, and install the Subversion command-line client (`svn`) for the SCM tests. The GitHub build excludes JDK 25.
 
 ```
 mvn verify
