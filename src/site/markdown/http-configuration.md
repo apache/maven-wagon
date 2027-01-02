@@ -164,7 +164,8 @@ Headers from the configuration are applied with `setHeader`, so they replace any
 header of the same name that the provider had already added.
 
 They are sent only to the origin of the repository, not to another host that a redirect
-leads to. See `maven.wagon.http.originScopedHeaders` in [System properties](#System_properties).
+leads to. `User-Agent` is the exception: it is sent to every host.
+See `maven.wagon.http.originScopedHeaders` in [System properties](#System_properties).
 
 `User-Agent` gets special handling: `getUserAgent(HttpUriRequest)` looks it up in
 `httpHeaders` first, then in the merged method configuration's `headers`, and the
@@ -214,7 +215,8 @@ the request has already been given the Wagon's own connect and read timeouts, so
 `http.socket.timeout` and `http.connection.timeout` take precedence over
 `connectionTimeout`/`readTimeout` and over `setTimeout`/`setReadTimeout`. Also, the
 cookie policy is set to `CookieSpecs.BROWSER_COMPATIBILITY` before `params` are
-applied, so `http.protocol.cookie-policy` overrides that default.
+applied, so `http.protocol.cookie-policy` overrides that default. Cookies are kept from `connect` to
+`disconnect` and are not shared with other Wagon instances.
 
 `Expect: 100-continue` is enabled unconditionally for `PUT` requests, before `params`
 are applied; `http.protocol.expect-continue` can therefore turn it off. It is
@@ -276,7 +278,9 @@ being sent, and a body streamed through `putFromStream` cannot be sent again.
 ### `basicAuth` and `proxyAuth` — overriding the authentication scope
 
 By default the `AuthScope` for the target is built from the repository's own host and
-port with `AuthScope.ANY_REALM`, and a port of `-1` becomes `AuthScope.ANY_PORT`.
+port with `AuthScope.ANY_REALM`. If the repository URL has no port, the default port of its protocol is
+used: 443 for `https`, and both 80 and 443 for `http`, because such a repository can redirect to TLS on
+the same host.
 [`BasicAuthScope`](./apidocs/org/apache/maven/wagon/shared/http/BasicAuthScope.html)
 lets you override `host`, `port` and `realm`.
 
@@ -288,7 +292,7 @@ other value matches that string only.
 
 This is the setting to reach for when credentials are not being sent because the
 server's realm or port does not match what Wagon derived from the URL — for instance
-a repository fronted by a redirect to another host.
+a repository fronted by a redirect to another host or port.
 
 The two scopes are held in fields named `basicAuth` (for the target) and `proxyAuth`
 (for the proxy), reachable through `setBasicAuthScope` and `setProxyBasicAuthScope`.
@@ -321,9 +325,9 @@ provider does with them:
   instead of `UsernamePasswordCredentials`, and the registered `NTLMSchemeFactory`
   handles the challenge. Use `http.auth.proxy-scheme-pref` to control which scheme is
   preferred when the proxy offers several.
-- Proxy authentication is always primed preemptively: whenever proxy credentials
-  exist, a `BasicScheme` with `ChallengeState.PROXY` is put in the `AuthCache` for the
-  proxy host.
+- Proxy authentication is primed preemptively, except for NTLM: a `BasicScheme` with
+  `ChallengeState.PROXY` is put in the `AuthCache` for the proxy host. NTLM waits for the
+  challenge of the proxy.
 
 ## Deprecated: `httpHeaders`
 
@@ -357,6 +361,9 @@ settable per server:
   <initialBackoffSeconds>10</initialBackoffSeconds>
 </configuration>
 ```
+
+An upload from a stream is not repeated if the server has already read the stream; it fails with
+`TransferFailedException`. The upload of a file is repeated.
 
 ## System properties
 

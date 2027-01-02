@@ -41,3 +41,8 @@ Getting files from SSH servers is not fully tested.
 # Features
 
 - Deploy files and directories to SSH servers
+
+# Directory uploads
+
+With `scp`, Wagon uploads a directory as a ZIP archive and extracts it on the server, which needs the `unzip`
+command for this. `sftp` uploads the files one by one.

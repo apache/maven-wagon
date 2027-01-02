@@ -56,6 +56,27 @@ class Download {
 }
 ```
 
+# Configuration
+
+Set these elements in the `<configuration>` of the matching `<server>` in `settings.xml`:
+
+| Element | Default | Meaning |
+| --- | --- | --- |
+| `httpHeaders` | none | headers for every request to the repository |
+| `preemptiveAuthentication` | `false` | send the credentials with the first request; `-Dmaven.wagon.http.preemptiveAuthentication=true` does this for all repositories |
+| `useCache` | `false` | allow a cached response; otherwise a download sends `Pragma: no-cache` |
+
+# Redirects
+
+Downloads and `resourceExists` follow redirects. The system properties are the same as for the
+[HTTP provider](../wagon-http/):
+
+- A redirect from `https` to `http` fails, unless `maven.wagon.http.allowInsecureRedirects` is `true`.
+- Configured headers other than `User-Agent` are sent only to the origin of the repository, unless
+  `maven.wagon.http.originScopedHeaders` is `false`.
+- The credentials are used only for the origin of the repository. If an `http` repository on port 80 redirects to
+  `https` on port 443 of the same host, they are used there too when the server asks for them.
+
 # Known Limitation
 
 An upload is held in memory until it is complete, so a file that does not fit into the Java heap cannot be uploaded.
