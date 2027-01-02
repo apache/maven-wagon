@@ -137,6 +137,17 @@ public class ScpHelperTest {
     }
 
     @Test
+    void extractsWithoutWaitingForAnAnswer(@TempDir Path source) throws Exception {
+        Files.createFile(source.resolve("page"));
+        List<String> commands = new ArrayList<>();
+        CommandExecutor executor = executor(commands, "");
+
+        new ScpHelper(executor).putDirectory(executor, source.toFile(), "dir");
+
+        assertTrue(commands.get(1).endsWith(".zip\" < /dev/null"), commands::toString);
+    }
+
+    @Test
     void reportsAFailedExtractionAndRemovesTheArchive(@TempDir Path source) throws Exception {
         Files.createFile(source.resolve("page"));
         List<String> commands = new ArrayList<>();
