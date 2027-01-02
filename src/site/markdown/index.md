@@ -91,6 +91,13 @@ the `HttpExchange`. The server sends whole files only: no directory listings, no
 | `ErrorCodeServlet`, `ServletExceptionServlet` | `ErrorCodeHandler` |
 | `addFilter()` and the filters | none, a handler can inspect the requests for its path, but it replaces the files there |
 
+If your test extends `WagonTestCase`, remove any override of `getName()` before
+recompiling. The method is now protected and final. Neither `WagonTestCase`
+nor `CommandExecutorTestCase` supports `setName(String)` in 4.0.
+For a test-specific file name, inject Jupiter's `TestInfo` into a `@BeforeEach`
+method and store the name in your own field. Use `getTestMethod()` for the
+Java method name or `getDisplayName()` for the display name.
+
 `HttpWagonTestCase` in `wagon-provider-test` uses the HTTP server of the JDK, and the artifact no longer depends
 on Jetty and the Servlet API. 3.6 has the replacements of the methods too, so these tests can change before the
 upgrade. Subclasses of the handlers have to change with it.
